@@ -1,10 +1,16 @@
 import threading
-from pathlib import Path
+
+import pytest
 
 import agentcogs.outbox as outbox
-from agentcogs.outbox import _LOCK, drain, enqueue
+from agentcogs.outbox import _LOCK, drain, enqueue, set_db_path
 
-outbox._DB_PATH = Path("/tmp/acg-outbox-test.db")
+
+@pytest.fixture(autouse=True)
+def _tmp_db(tmp_path):
+    set_db_path(tmp_path / "outbox.db")
+    yield
+    outbox.clear_outbox()
 
 
 def test_enqueue_dedup():

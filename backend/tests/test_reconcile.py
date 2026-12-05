@@ -70,7 +70,7 @@ def test_reconcile_rebuilds_redis_and_drops_an_abandoned_hold():
             assert await spent_micro(client, str(ws), str(cust)) == 6150
 
             await reserve(client, str(ws), str(cust), "abandoned", 40, 1, 10_000)
-            time.sleep(1.1)
+            time.sleep(2.1)
             await reconcile(conn, client)
             held = await client.hgetall(found["holds"])
             assert "abandoned" not in held

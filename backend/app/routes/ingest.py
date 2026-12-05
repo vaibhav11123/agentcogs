@@ -305,7 +305,7 @@ async def ingest(
           (id, workspace_id, customer_id, workflow_id, ts, status,
            total_usd, model_breakdown, node_breakdown, metadata, error)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11)
-        ON CONFLICT (id) DO NOTHING
+        ON CONFLICT (workspace_id, id) DO NOTHING
         RETURNING id
         """
     insert_args = (
@@ -326,6 +326,7 @@ async def ingest(
     if priced is not None:
         for call in calls_out:
             call["incurred_micro"] = int(priced["incurred_micro"][call["call_id"]])
+    await _fence_or_409(db, ws["id"], event, total_micro)
     async with db.acquire() as conn:
         async with conn.transaction():
             already = await conn.fetchval(
@@ -386,6 +387,7 @@ async def ingest(
 
     try:
         await _settle_receipt(db, redis, ws["id"], cust_id, event.run_id, total_micro, ts)
+        await _mark_reservation_settled(db, redis, ws["id"], cust_id, event, total_micro)
     except Exception:
         log.exception("settle failed after commit")
 
@@ -507,7 +509,7 @@ async def ingest_batch(
                       (id, workspace_id, customer_id, workflow_id, ts, status,
                        total_usd, model_breakdown, node_breakdown, metadata, error)
                     VALUES {",".join(values)}
-                    ON CONFLICT (id) DO NOTHING
+                    ON CONFLICT (workspace_id, id) DO NOTHING
                     RETURNING id::text AS id
                     """,
                     *args,
@@ -641,6 +643,59 @@ async def ingest_batch(
     return {"results": out}
 
 
+async def _fence_or_409(db, workspace_id, event: CostEventIn, actual_micro: int) -> None:
+    row = await db.fetchrow(
+        """
+        SELECT fence, estimate_micro, state FROM reservations
+        WHERE workspace_id = $1 AND run_id = $2
+        """,
+        workspace_id,
+        event.run_id,
+    )
+    if row is None:
+        return
+    if event.fence is None or int(event.fence) != int(row["fence"]):
+        raise HTTPException(409, detail="STALE_FENCE")
+
+
+async def _mark_reservation_settled(db, redis, workspace_id, customer_id, event: CostEventIn, actual_micro: int) -> None:
+    from ..services.admission import clear_hold
+
+    row = await db.fetchrow(
+        """
+        UPDATE reservations
+        SET state = 'settled',
+            overshoot_micro = GREATEST(0, $3::bigint - estimate_micro)
+        WHERE workspace_id = $1 AND run_id = $2
+          AND state IN ('reserved', 'executing', 'uncertain')
+        RETURNING customer_id
+        """,
+        workspace_id,
+        event.run_id,
+        int(actual_micro),
+    )
+    if row is not None:
+        await clear_hold(redis, str(workspace_id), str(row["customer_id"]), str(event.run_id))
+
+
+async def _stored_event_time(db, workspace_id, run_id) -> datetime | None:
+    ts = await db.fetchval(
+        "SELECT ts FROM cost_events WHERE workspace_id = $1 AND id = $2",
+        workspace_id,
+        run_id,
+    )
+    if ts is not None:
+        return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    event_time = await db.fetchval(
+        "SELECT event_time FROM ledger_facts WHERE workspace_id = $1 AND run_id = $2",
+        workspace_id,
+        run_id,
+    )
+    if event_time is None:
+        return None
+    return event_time if event_time.tzinfo else event_time.replace(tzinfo=timezone.utc)
+
+
 async def _on_duplicate(db, redis, workspace_id, customer_id, event: CostEventIn, ts: datetime, total_micro: int):
     fact = await db.fetchrow(
         """
@@ -693,8 +748,9 @@ async def _on_duplicate(db, redis, workspace_id, customer_id, event: CostEventIn
     )
     if stored_customer is not None:
         customer_id = stored_customer
+    settle_when = await _stored_event_time(db, workspace_id, event.run_id) or ts
     try:
-        await _settle_receipt(db, redis, workspace_id, customer_id, event.run_id, total_micro, ts)
+        await _settle_receipt(db, redis, workspace_id, customer_id, event.run_id, total_micro, settle_when)
     except Exception:
         log.exception("duplicate settle failed")
     return {"accepted": True, "duplicate": True, "run_id": event.run_id}

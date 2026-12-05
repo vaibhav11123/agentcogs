@@ -13,6 +13,8 @@
 
 The unit economics platform for AI SaaS.
 
+Reading order: [WALKTHROUGH.md](WALKTHROUGH.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [docs/accounting-bench.md](docs/accounting-bench.md) · claims and counterexamples in the walkthrough index.
+
 **Know which AI customers make you money, and which ones are eating your margins.**
 
 AgentCOGS connects each customer's AI usage cost to the monthly fee, so a B2B company can see that contribution margin before the month ends.

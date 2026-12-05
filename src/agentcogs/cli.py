@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 from . import localstore
@@ -42,6 +43,7 @@ def main(argv: list[str] | None = None) -> None:
         "budget": _budget,
         "start": _start,
         "stop": _stop,
+        "compare": _compare,
     }
     handler = commands.get(command)
     if handler is None:
@@ -52,7 +54,8 @@ def main(argv: list[str] | None = None) -> None:
 
 def _usage() -> None:
     print(
-        "agentcogs init | doctor | status | verify | export | backup | restore | update | demo | ci | budget"
+        "agentcogs init | doctor | status | verify | export | backup | restore | update | demo | ci"
+        " | budget | compare"
     )
 
 
@@ -141,6 +144,77 @@ def _ci(_rest: list[str]) -> None:
 def _budget(_rest: list[str]) -> None:
     budget = recommended_budget_micro(49_000_000, 70)
     print(json.dumps({"budget_micro": budget, "warning_micro": warning_micro(budget), "enforce": False}))
+
+
+def _compare_side(path: str) -> dict:
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    incurred = data.get("incurred_micro")
+    successful = data.get("successful_tasks")
+    tasks = data.get("tasks")
+    for value in (incurred, successful, tasks):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
+            raise ValueError(f"{path}: counts must be nonnegative integers")
+    if incurred is None or successful is None:
+        raise ValueError(f"{path}: incurred_micro and successful_tasks are required")
+    if tasks is not None and successful > tasks:
+        raise ValueError(f"{path}: successful_tasks exceeds tasks")
+    return {"incurred_micro": incurred, "successful_tasks": successful, "tasks": tasks}
+
+
+def _success_rate(side: dict) -> Fraction | None:
+    if not side["tasks"]:
+        return None
+    return Fraction(side["successful_tasks"], side["tasks"])
+
+
+def _compare(rest: list[str]) -> None:
+    """Exit 0 within limits, 1 on a cost or success-rate miss, 2 when a ratio is undefined."""
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="agentcogs compare")
+    parser.add_argument("--baseline", required=True)
+    parser.add_argument("--candidate", required=True)
+    parser.add_argument("--max-cost-regression", required=True, type=Fraction)
+    parser.add_argument("--min-success-rate", type=Fraction)
+    args = parser.parse_args(rest)
+    try:
+        baseline = _compare_side(args.baseline)
+        candidate = _compare_side(args.candidate)
+    except (OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(2) from None
+
+    result: dict = {
+        "ok": False,
+        "unit": "micro_usd_per_successful_task",
+        "max_cost_regression": float(args.max_cost_regression),
+    }
+    if args.min_success_rate is not None:
+        result["min_success_rate"] = float(args.min_success_rate)
+    if baseline["successful_tasks"] == 0 or candidate["successful_tasks"] == 0:
+        print(json.dumps({**result, "reason": "undefined_ratio"}))
+        raise SystemExit(2)
+    base_cost = Fraction(baseline["incurred_micro"], baseline["successful_tasks"])
+    cand_cost = Fraction(candidate["incurred_micro"], candidate["successful_tasks"])
+    result["baseline_cost"] = float(base_cost)
+    result["candidate_cost"] = float(cand_cost)
+    if base_cost == 0:
+        print(json.dumps({**result, "reason": "undefined_ratio"}))
+        raise SystemExit(2)
+    result["cost_regression"] = float(cand_cost / base_cost - 1)
+    rate = _success_rate(candidate)
+    if rate is not None:
+        result["candidate_success_rate"] = float(rate)
+    if args.min_success_rate is not None and rate is None:
+        print(json.dumps({**result, "reason": "undefined_ratio"}))
+        raise SystemExit(2)
+    if cand_cost > base_cost * (1 + args.max_cost_regression):
+        print(json.dumps({**result, "reason": "cost_ceiling"}))
+        raise SystemExit(1)
+    if args.min_success_rate is not None and rate < args.min_success_rate:
+        print(json.dumps({**result, "reason": "success_rate"}))
+        raise SystemExit(1)
+    print(json.dumps({**result, "ok": True}))
 
 
 def _pid_path() -> Path:

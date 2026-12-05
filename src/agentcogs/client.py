@@ -11,7 +11,7 @@ import httpx
 from ._version import __version__
 from .config import get_config
 from .errors import AgentCOGSError
-from .outbox import drain, enqueue
+from .outbox import OutboxDeliveryError, drain, enqueue, mark_delivered
 
 log = logging.getLogger("agentcogs")
 
@@ -83,17 +83,37 @@ def _post(event: Dict[str, Any]) -> None:
     resp.raise_for_status()
 
 
+def _post_tracked(event: Dict[str, Any]) -> None:
+    """POST that maps HTTP errors to OutboxDeliveryError for drain classification."""
+    cfg = get_config()
+    if cfg.offline:
+        log.debug("offline mode — event %s skipped", event["run_id"])
+        return
+    resp = _get_client().post("/v1/ingest", json=event)
+    if resp.status_code >= 400:
+        raise OutboxDeliveryError(resp.status_code, resp.text)
+    # 2xx: ok
+
+
 def emit_event_sync(event: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
     """Synchronous ingest. Returns (accepted, error_message)."""
+    cfg = get_config()
     try:
-        drain(_post, max_items=20)
+        enqueue(event)
     except Exception as e:
-        log.debug("outbox drain failed: %s", e)
+        return False, str(e)
     try:
-        _post(event)
+        _post_tracked(event)
+        mark_delivered(
+            str(event.get("workspace_id") or cfg.workspace_id or ""),
+            event["run_id"],
+        )
+        try:
+            drain(_post_tracked, max_items=20)
+        except Exception as e:
+            log.debug("outbox drain failed: %s", e)
         return True, None
     except Exception as e:
-        enqueue(event)
         return False, str(e)
 
 
@@ -101,15 +121,24 @@ def emit_event(event: Dict[str, Any]) -> None:
     """Best-effort delivery via thread pool. Always returns quickly."""
 
     def _work() -> None:
+        cfg = get_config()
         try:
-            drain(_post, max_items=20)
-        except Exception as e:
-            log.debug("outbox drain failed: %s", e)
-        try:
-            _post(event)
-        except Exception as e:
-            log.warning("ingest failed (%s) — queued for retry", e)
             enqueue(event)
+        except Exception as e:
+            log.warning("outbox write failed (%s)", e)
+            return
+        try:
+            _post_tracked(event)
+            mark_delivered(
+                str(event.get("workspace_id") or cfg.workspace_id or ""),
+                event["run_id"],
+            )
+            try:
+                drain(_post_tracked, max_items=20)
+            except Exception as e:
+                log.debug("outbox drain failed: %s", e)
+        except Exception as e:
+            log.warning("ingest failed (%s) — remains queued", e)
 
     _get_executor().submit(_work)
 
@@ -144,3 +173,65 @@ def fetch_budget(workspace_id: str, customer_id: str) -> Dict[str, Any]:
             "budget_usd": None,
             "remaining_usd": float("inf"),
         }
+
+
+def admit_run(
+    customer: str,
+    run_id: str,
+    estimate_micro: int,
+    adjust: bool = False,
+) -> Dict[str, Any]:
+    resp = _get_client().post(
+        "/v1/admissions",
+        json={
+            "customer": customer,
+            "run_id": run_id,
+            "estimate_micro": int(estimate_micro),
+            "adjust": bool(adjust),
+        },
+    )
+    if resp.status_code >= 500:
+        raise AgentCOGSError(f"admission unavailable: {resp.status_code} {resp.text}")
+    if resp.status_code >= 400 and resp.status_code not in {409}:
+        raise AgentCOGSError(f"admission failed: {resp.status_code} {resp.text}")
+    return resp.json()
+
+
+def renew_run(
+    run_id: str,
+    fence: int,
+    estimate_micro: int,
+    phase: Optional[str] = None,
+    adjust: bool = False,
+) -> Dict[str, Any]:
+    payload: Dict[str, Any] = {
+        "fence": int(fence),
+        "estimate_micro": int(estimate_micro),
+        "adjust": bool(adjust),
+    }
+    if phase is not None:
+        payload["phase"] = phase
+    resp = _get_client().post(f"/v1/admissions/{run_id}/renew", json=payload)
+    if resp.status_code >= 400 and resp.status_code not in {409}:
+        raise AgentCOGSError(f"renew failed: {resp.status_code} {resp.text}")
+    return resp.json()
+
+
+def release_run(run_id: str, fence: int) -> Dict[str, Any]:
+    resp = _get_client().post(
+        f"/v1/admissions/{run_id}/release",
+        json={"fence": int(fence)},
+    )
+    if resp.status_code >= 400 and resp.status_code not in {409}:
+        raise AgentCOGSError(f"release failed: {resp.status_code} {resp.text}")
+    return resp.json()
+
+
+def mark_uncertain(run_id: str, fence: int) -> Dict[str, Any]:
+    resp = _get_client().post(
+        f"/v1/admissions/{run_id}/uncertain",
+        json={"fence": int(fence)},
+    )
+    if resp.status_code >= 400 and resp.status_code not in {409}:
+        raise AgentCOGSError(f"uncertain failed: {resp.status_code} {resp.text}")
+    return resp.json()

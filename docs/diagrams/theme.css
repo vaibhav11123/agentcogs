@@ -1,0 +1,7 @@
+:root {
+  color-scheme: light dark;
+  --box-fill: light-dark(#ffffff, #1e1e1e);
+  --box-stroke: light-dark(#222222, #dddddd);
+  --text: light-dark(#111111, #f0f0f0);
+  --accent: light-dark(#0b57d0, #8ab4f8);
+}

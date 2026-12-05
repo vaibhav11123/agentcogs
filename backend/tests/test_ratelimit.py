@@ -3,11 +3,10 @@ import uuid
 from unittest.mock import AsyncMock
 
 import pytest
-import redis.exceptions
 from httpx import ASGITransport, AsyncClient
 
 from app.ratelimit import check_rate
-from conftest import API_KEY, WS_ID
+from conftest import API_KEY
 
 
 @pytest.mark.asyncio

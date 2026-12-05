@@ -8,7 +8,7 @@ from fastapi.responses import Response
 
 from ..deps import auth_workspace_by_api_key
 from ..models import BudgetResponse
-from ..services.admission import RESERVE_LUA, keys_for, month_key
+from ..services.admission import keys_for, month_key, sum_holds
 from ..services.budget_hold import budget_decision, next_run_hold
 from ..services.money import as_usd, dollars_remaining, dumps_usd, micro_to_usd
 from .ingest import usd_to_micro
@@ -177,14 +177,14 @@ async def get_budget(
     hold = await _next_run_hold(db, cust_id)
     status = budget_decision(spent, budget_usd, hold)
     enforce = await _enforce_flag(db, ws_id)
-    if redis_failed:
-        decision = status
-        spent_micro = usd_to_micro(spent)
-        held_micro = usd_to_micro(hold)
-    else:
-        decision, spent_micro, held_micro = await _reserve_view(
-            redis_client, ws_id, cust_id, hold, budget_usd
-        )
+    decision = status
+    spent_micro = usd_to_micro(spent)
+    held_micro = 0
+    if not redis_failed:
+        try:
+            held_micro = await sum_holds(redis_client, str(ws_id), str(cust_id))
+        except (redis_lib.exceptions.RedisError, OSError):
+            held_micro = 0
     if not enforce and decision in {"exceeded", "busy"}:
         try:
             await db.execute(
@@ -214,6 +214,7 @@ async def get_budget(
         hold_usd=hold,
         decision=decision,
         enforce=enforce,
+        held_micro=held_micro,
     )
 
 
@@ -223,28 +224,6 @@ async def _enforce_flag(db, ws_id) -> bool:
     except Exception:
         return False
     return flag if isinstance(flag, bool) else False
-
-
-async def _reserve_view(redis_client, ws_id, cust_id, hold: Decimal, budget_usd: Decimal | None):
-    estimate = usd_to_micro(hold)
-    budget = -1 if budget_usd is None else usd_to_micro(budget_usd)
-    try:
-        found = keys_for(str(ws_id), str(cust_id), month_key())
-        raw = await redis_client.eval(
-            RESERVE_LUA,
-            3,
-            found["spent"],
-            found["holds"],
-            found["exp"],
-            "preflight",
-            estimate,
-            300,
-            budget,
-        )
-        return str(raw[0]), int(raw[1]), int(raw[2])
-    except Exception:
-        log.exception("reserve failed")
-        return "ok", 0, 0
 
 
 async def _next_run_hold(db, cust_id: str) -> Decimal:

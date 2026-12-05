@@ -1,0 +1,8 @@
+{
+  "title": "System overview",
+  "steps": [
+    {"file": "src/agentcogs/budget.py", "description": "run() is the public surface"},
+    {"file": "backend/app/routes/ingest.py", "description": "ingest commits then settles"},
+    {"file": "backend/app/kernel/admit.lua", "description": "admission Lua"}
+  ]
+}

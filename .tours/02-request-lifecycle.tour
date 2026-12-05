@@ -1,0 +1,8 @@
+{
+  "title": "Request lifecycle",
+  "steps": [
+    {"file": "src/agentcogs/outbox.py", "description": "enqueue before POST"},
+    {"file": "backend/app/routes/admissions.py", "description": "POST admissions"},
+    {"file": "backend/app/jobs/reconcile.py", "description": "reconcile CAS"}
+  ]
+}

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- `POST /v1/admissions` reserves under `run_id`. `GET /v1/budget` is a read. With enforcement on, `busy` retries then raises `CustomerBudgetBusyError` and does not call the model.
+- Reservations persist in Postgres and rebuild into Redis after loss. Enforcing admission waits for `admissions:ready`.
+- The outbox row is written before the ingest POST, with workspace and destination. Disk full, lock, 429/503, permanent 4xx, and retry exhaustion have defined outcomes.
+- `cost_events` is keyed by `(workspace_id, id)`. A replay settles the stored event month.
+- History checker treats timeouts as indeterminate until an authoritative read. Held total is an atomic Redis integer. `agentcogs compare` checks cost per successful task.
+- Walkthrough, architecture diagrams, and claim manifest ship at this tag. Enforcement still defaults off. An estimate is not an upper bound unless one was supplied. A Redis restart without a rebuilt hold set is not a hard cap.
+
 ## 0.2.3
 
 - Internal improvements to init workflow

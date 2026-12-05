@@ -33,12 +33,13 @@ def test_reserve_matches_vectors_and_settle_is_once():
                 ws = str(uuid.uuid4())
                 cust = str(uuid.uuid4())
                 found = keys_for(ws, cust, "2026-11")
-                await client.delete(found["spent"], found["holds"], found["exp"])
+                await client.delete(found["spent"], found["holds"], found["exp"], found["held"])
                 if case["spent"]:
                     await client.set(found["spent"], case["spent"])
                 if case["held"]:
                     await client.hset(found["holds"], "prior", case["held"])
                     await client.zadd(found["exp"], {"prior": int(time.time()) + 600})
+                    await client.set(found["held"], case["held"])
                 decision = await reserve(
                     client,
                     ws,

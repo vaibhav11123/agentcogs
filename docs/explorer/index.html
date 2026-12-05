@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"/>
+<title>AgentCOGS trace explorer</title>
+<body>
+<h1>Trace explorer</h1>
+<p>Deep link: <code>?scenario=duplicate-delivery&amp;step=3</code></p>
+<pre id="view">Loading…</pre>
+<script>
+const params = new URLSearchParams(location.search);
+const scenario = params.get('scenario') || 'complete-run';
+let step = Number(params.get('step') || 0);
+const traces = {};
+async function load() {
+  try {
+    const res = await fetch(`../explorer/traces/${scenario}.json`);
+    traces[scenario] = await res.json();
+  } catch (e) {
+    traces[scenario] = {commit: 'offline', steps: ['no network', 'fixture missing']};
+  }
+  render();
+}
+function render() {
+  const t = traces[scenario] || {steps: []};
+  const steps = t.steps || [];
+  document.getElementById('view').textContent =
+    `scenario=${scenario} step=${step}\ncommit=${t.commit||''}\n` +
+    (steps[step] || '(end)');
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') { step += 1; render(); }
+  if (e.key === 'ArrowLeft') { step = Math.max(0, step-1); render(); }
+});
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "title": "Failure and recovery",
+  "steps": [
+    {"file": "backend/tests/history/oracle.py", "description": "indeterminate timeouts"},
+    {"file": "backend/app/services/admission.py", "description": "rebuild_holds"},
+    {"file": "tests/test_outbox_durability.py", "description": "outbox durability"}
+  ]
+}

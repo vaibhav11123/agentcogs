@@ -1,6 +1,6 @@
 """LangGraph helper — set tenant from configurable and wrap run()."""
 from contextlib import contextmanager
-from typing import Any, Iterator, Optional
+from typing import Iterator, Optional
 
 from ..budget import RunContext, run
 

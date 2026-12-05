@@ -39,5 +39,5 @@ def test_oversized_metadata_truncated(offline_init):
                 pass
 
         event = emit.call_args[0][0]
-        assert "workspace_id" not in event
+        assert event.get("workspace_id") == "ws_test"
         assert len(event["metadata"]) <= 100

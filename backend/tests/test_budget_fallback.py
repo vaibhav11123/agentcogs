@@ -8,7 +8,7 @@ from app.routes import budget as budget_route
 from app.services.money import as_usd, dollars_remaining, dumps_usd, micro_to_usd
 from httpx import ASGITransport, AsyncClient
 
-from conftest import API_KEY, CUST_ID, WS_ID, _default_fetchrow
+from conftest import API_KEY, CUST_ID, _default_fetchrow
 
 
 @pytest.fixture(autouse=True)
@@ -67,7 +67,15 @@ async def test_fallback_uses_cache(mock_app):
 @pytest.mark.asyncio
 async def test_over_budget_is_audited_while_enforce_is_off(mock_app):
     app, mock_db, mock_redis = mock_app
-    mock_redis.eval = AsyncMock(return_value=["exceeded", 9_000_000, 0])
+
+    async def get(key):
+        if ":spent:" in str(key):
+            return "10000000"
+        return None
+
+    mock_redis.get = AsyncMock(side_effect=get)
+    mock_redis.hvals = AsyncMock(return_value=[])
+    mock_redis.eval = AsyncMock(side_effect=AssertionError("GET must not EVAL"))
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         resp = await client.get(
@@ -79,6 +87,7 @@ async def test_over_budget_is_audited_while_enforce_is_off(mock_app):
     body = resp.json()
     assert body["decision"] == "exceeded"
     assert body["enforce"] is False
+    mock_redis.eval.assert_not_awaited()
     sqls = [str(call.args[0]) for call in mock_db.execute.await_args_list]
     assert any("budget_audit" in sql for sql in sqls)
 

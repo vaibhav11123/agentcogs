@@ -37,6 +37,13 @@ def mock_app():
     mock_redis.ttl = AsyncMock(return_value=60)
     mock_redis.eval = AsyncMock(return_value=["ok", 0, 0])
     mock_redis.get = AsyncMock(return_value=None)
+    mock_redis.hvals = AsyncMock(return_value=[])
+    mock_redis.hgetall = AsyncMock(return_value={})
+    mock_redis.hset = AsyncMock(return_value=1)
+    mock_redis.hdel = AsyncMock(return_value=1)
+    mock_redis.zadd = AsyncMock(return_value=1)
+    mock_redis.zrem = AsyncMock(return_value=1)
+    mock_redis.set = AsyncMock(return_value=True)
 
     mock_db.fetchrow = AsyncMock(side_effect=_default_fetchrow)
     mock_db.fetchval = AsyncMock(side_effect=_default_fetchval)

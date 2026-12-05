@@ -53,6 +53,7 @@ class CostEventIn(BaseModel):
     calls: Optional[list[CallIn]] = None
     segments: Optional[list[SegmentIn]] = None
     book_id: Optional[str] = None
+    fence: Optional[int] = None
 
     @field_validator("run_id")
     @classmethod
@@ -114,6 +115,7 @@ class BudgetResponse(BaseModel):
     hold_usd: float = 0.0
     decision: str = "ok"
     enforce: bool = False
+    held_micro: int = 0
 
 
 class CustomerIn(BaseModel):
