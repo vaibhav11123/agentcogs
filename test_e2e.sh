@@ -135,6 +135,12 @@ WS_ID=$(docker exec acg_pg psql -U postgres -d agentcogs -tAc \
 [[ -n "$WS_ID" ]] || fail "Could not create workspace"
 docker exec -i acg_pg psql -U postgres -d agentcogs < \
     "$BACKEND_DIR/migrations/versions/004_ledger_facts.sql" >/dev/null
+docker exec -i acg_pg psql -U postgres -d agentcogs < \
+    "$BACKEND_DIR/migrations/versions/005_ledger_customer_time.sql" >/dev/null
+docker exec -i acg_pg psql -U postgres -d agentcogs < \
+    "$BACKEND_DIR/migrations/versions/006_reservations.sql" >/dev/null
+docker exec -i acg_pg psql -U postgres -d agentcogs < \
+    "$BACKEND_DIR/migrations/versions/007_workspace_run_key.sql" >/dev/null
 pass "Test 6: Schema + workspace created (id=$WS_ID)"
 
 info "Test 7: Booting FastAPI backend"

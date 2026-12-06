@@ -83,7 +83,15 @@ jobs:
         working-directory: backend
       - run: pip install .
       - run: pip install pytest pytest-asyncio
-      - run: PYTHONPATH=. pytest tests/ -q
+      # Live admission + history + upgrade run in admission-live (migrate first).
+      # DROP SCHEMA tests here rebuild their own schema; do not share that DB with them.
+      - run: >-
+          PYTHONPATH=. pytest tests/ -q
+          --ignore=tests/history
+          --ignore=tests/test_admission_lifecycle.py
+          --ignore=tests/test_upgrade_023_to_030.py
+          --ignore=tests/test_workspace_run_id.py
+          --ignore=tests/test_month_replay.py
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/agentcogs_test
           REDIS_URL: redis://localhost:6379/0
