@@ -91,6 +91,10 @@ def _default_fetchval(*args, **kwargs):
     sql = args[0] if args else ""
     if "COUNT(*)" in sql:
         return 0
+    if "to_regclass" in sql and "reservations" in sql:
+        return True
+    if sql.strip() == "SELECT 1":
+        return 1
     if "INSERT INTO customers" in sql:
         return CUST_ID
     if "INSERT INTO cost_events" in sql:

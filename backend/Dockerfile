@@ -12,4 +12,5 @@ COPY backend/pyproject.toml ./
 RUN pip install --no-cache-dir -e .
 COPY backend/ ./
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+# Migrate before serve so 0.2.x volumes pick up 006/007 without a separate job.
+CMD ["sh", "-c", "python scripts/migrate.py && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"]

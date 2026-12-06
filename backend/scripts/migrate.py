@@ -11,6 +11,14 @@ import asyncpg
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations" / "versions"
 
+# Compose used to apply SQL with psql and never wrote schema_migrations.
+# Duplicate* then means "already on disk" — stamp and continue so 006/007 can run.
+_ALREADY = (
+    asyncpg.exceptions.DuplicateTableError,
+    asyncpg.exceptions.DuplicateObjectError,
+    asyncpg.exceptions.UniqueViolationError,
+)
+
 
 def _database_url() -> str:
     url = os.environ.get("DATABASE_URL", "").strip()
@@ -41,10 +49,20 @@ async def main() -> None:
                 print(f"skip {name}")
                 continue
             print(f"apply {name}")
-            async with conn.transaction():
-                await conn.execute(path.read_text())
+            try:
+                async with conn.transaction():
+                    await conn.execute(path.read_text())
+                    await conn.execute(
+                        "INSERT INTO schema_migrations (filename) VALUES ($1)", name
+                    )
+            except _ALREADY as exc:
+                print(f"stamp {name} (already present: {exc.__class__.__name__})")
                 await conn.execute(
-                    "INSERT INTO schema_migrations (filename) VALUES ($1)", name
+                    """
+                    INSERT INTO schema_migrations (filename) VALUES ($1)
+                    ON CONFLICT DO NOTHING
+                    """,
+                    name,
                 )
         print("migrations ok")
     finally:

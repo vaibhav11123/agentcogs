@@ -20,11 +20,10 @@ VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 
 
 async def _rebuild(conn) -> None:
-    await conn.execute("DROP SCHEMA public CASCADE")
-    await conn.execute("CREATE SCHEMA public")
-    await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
-    for path in sorted(VERSIONS.glob("*.sql")):
-        await conn.execute(path.read_text())
+    from _schema import wipe_public
+
+    await wipe_public(conn)
+    # Idempotent re-apply: migration must stay safe a second time.
     await conn.execute((VERSIONS / "004_ledger_facts.sql").read_text())
 
 

@@ -6,7 +6,6 @@ import asyncio
 import os
 import time
 import uuid
-from pathlib import Path
 
 import pytest
 
@@ -25,17 +24,13 @@ def test_reconcile_rebuilds_redis_and_drops_an_abandoned_hold():
     from app.jobs.reconcile import reconcile
     from app.services.admission import keys_for, reserve, spent_micro
 
-    versions = Path(__file__).resolve().parents[1] / "migrations" / "versions"
-
     async def body() -> None:
         conn = await asyncpg.connect(DATABASE_URL)
         client = redis_async.from_url(REDIS_URL, decode_responses=True)
         try:
-            await conn.execute("DROP SCHEMA public CASCADE")
-            await conn.execute("CREATE SCHEMA public")
-            await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
-            for path in sorted(versions.glob("*.sql")):
-                await conn.execute(path.read_text())
+            from _schema import wipe_public
+
+            await wipe_public(conn)
             ws = await conn.fetchval(
                 """
                 INSERT INTO workspaces (name, email, api_key)
@@ -89,17 +84,13 @@ def test_reconcile_does_not_overwrite_a_settle_that_lands_after_the_sum():
     from app.jobs.reconcile import reconcile
     from app.services.admission import settle, spent_micro
 
-    versions = Path(__file__).resolve().parents[1] / "migrations" / "versions"
-
     async def body() -> None:
         conn = await asyncpg.connect(DATABASE_URL)
         client = redis_async.from_url(REDIS_URL, decode_responses=True)
         try:
-            await conn.execute("DROP SCHEMA public CASCADE")
-            await conn.execute("CREATE SCHEMA public")
-            await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
-            for path in sorted(versions.glob("*.sql")):
-                await conn.execute(path.read_text())
+            from _schema import wipe_public
+
+            await wipe_public(conn)
             ws = await conn.fetchval(
                 """
                 INSERT INTO workspaces (name, email, api_key)
@@ -185,17 +176,13 @@ def test_restored_total_keeps_the_settlement_marker():
     from app.jobs.reconcile import reconcile
     from app.services.admission import keys_for, settle, spent_micro
 
-    versions = Path(__file__).resolve().parents[1] / "migrations" / "versions"
-
     async def body() -> None:
         conn = await asyncpg.connect(DATABASE_URL)
         client = redis_async.from_url(REDIS_URL, decode_responses=True)
         try:
-            await conn.execute("DROP SCHEMA public CASCADE")
-            await conn.execute("CREATE SCHEMA public")
-            await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
-            for path in sorted(versions.glob("*.sql")):
-                await conn.execute(path.read_text())
+            from _schema import wipe_public
+
+            await wipe_public(conn)
             ws = await conn.fetchval(
                 """
                 INSERT INTO workspaces (name, email, api_key)
@@ -247,16 +234,12 @@ def test_budget_counts_a_committed_run_before_its_receipt():
 
     from app.routes import budget as budget_route
 
-    versions = Path(__file__).resolve().parents[1] / "migrations" / "versions"
-
     async def body() -> None:
         conn = await asyncpg.connect(DATABASE_URL)
         try:
-            await conn.execute("DROP SCHEMA public CASCADE")
-            await conn.execute("CREATE SCHEMA public")
-            await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
-            for path in sorted(versions.glob("*.sql")):
-                await conn.execute(path.read_text())
+            from _schema import wipe_public
+
+            await wipe_public(conn)
             ws = await conn.fetchval(
                 """
                 INSERT INTO workspaces (name, email, api_key)

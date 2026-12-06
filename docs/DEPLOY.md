@@ -62,7 +62,7 @@ Set on the **backend** service (root directory: `backend`, builder: Dockerfile â
 | `STRIPE_API_KEY` | optional |
 | `STRIPE_WEBHOOK_SECRET` | optional |
 
-Migrations run on every deploy (`python scripts/migrate.py` in `railway.toml`).
+Migrations run on every deploy (`python scripts/migrate.py` in `railway.toml` and again in the API image entrypoint). **0.3.0** needs `006_reservations.sql` and `007_workspace_run_key.sql`. Redeploy the API after pulling that tag; `/health/ready` reports `reservations: missing` until migrate has run.
 
 ### Custom domain
 
@@ -80,7 +80,7 @@ Verify:
 curl -sS https://api.agentcogs.dev/health
 # {"status":"ok"}
 curl -sS https://api.agentcogs.dev/health/ready
-# postgres + redis ok
+# postgres + redis + reservations ok (503 if still on a pre-0.3.0 schema)
 ```
 
 ---
