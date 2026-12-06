@@ -1,7 +1,14 @@
 {
-  "commit": "7468996b0e6fe325f45f63d4e3e1397313300464",
+  "commit": "db1dc8b9f5812ef7929ad4b147d971afafee3d3d",
+  "scenario": "pricing",
   "steps": [
-    "pricing: offline fixture",
-    "assert ok"
+    {
+      "book_id": "fixture-v1",
+      "tokens": 4000,
+      "micro": 12000
+    },
+    {
+      "usd": 0.012
+    }
   ]
 }

@@ -1,7 +1,17 @@
 {
-  "commit": "7468996b0e6fe325f45f63d4e3e1397313300464",
+  "commit": "db1dc8b9f5812ef7929ad4b147d971afafee3d3d",
+  "scenario": "two-reserves",
   "steps": [
-    "two-reserves: offline fixture",
-    "assert ok"
+    {
+      "action": "enqueue_two",
+      "run_ids": [
+        "c76f7f93-3221-4b0f-a9f3-f609be5c5ac7",
+        "5b8a8a69-c196-4786-b45e-9ae31fc01f31"
+      ],
+      "pending": 2
+    },
+    {
+      "note": "live /v1/admissions busy/ok race covered in test_admission_lifecycle"
+    }
   ]
 }

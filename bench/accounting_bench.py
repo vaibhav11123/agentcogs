@@ -1178,10 +1178,318 @@ def profile_main() -> None:
         stack.close()
 
 
+def compare_main() -> None:
+    """v0.3.1 architecture comparisons: admit, outbox, tenant, latency, recovery."""
+    import httpx
+    from agentcogs.client import admit_run, reset_client
+
+    runs = int(os.environ.get("ACCOUNTING_BENCH_RUNS", "500"))
+    workers = int(os.environ.get("ACCOUNTING_BENCH_COMPARE_CONCURRENCY", "10"))
+    database_url = os.environ["DATABASE_URL"]
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    stack = Stack(database_url)
+    out: dict = {"version": "0.3.1", "runs": runs, "concurrency": workers, "cells": []}
+
+    def pct(xs: list[float]) -> dict:
+        if not xs:
+            return {"p50": 0.0, "p99": 0.0, "mean": 0.0}
+        return {
+            "p50": statistics.median(xs),
+            "p99": statistics.quantiles(xs, n=100)[98] if len(xs) >= 100 else max(xs),
+            "mean": statistics.fmean(xs),
+        }
+
+    http = httpx.Client(
+        base_url="",
+        headers={"Authorization": f"Bearer {API_KEY}"},
+        timeout=30.0,
+    )
+
+    def direct_ingest(row: dict) -> dict:
+        started = time.perf_counter()
+        event = event_for(row)
+        resp = http.post(f"{stack.api_url}/v1/ingest", json=event)
+        return {
+            "ok": resp.status_code in {200, 202},
+            "status": resp.status_code,
+            "ms": (time.perf_counter() - started) * 1000,
+            "micro": row["micro"],
+            "customer_id": row["customer_id"],
+            "run_id": row["run_id"],
+        }
+
+    def admit_then_ingest(row: dict) -> dict:
+        admit_ms = 0.0
+        started = time.perf_counter()
+        try:
+            t0 = time.perf_counter()
+            body = admit_run(row["customer_id"], row["run_id"], max(int(row["micro"]), 1))
+            admit_ms = (time.perf_counter() - t0) * 1000
+            decision = body.get("decision")
+            fence = int(body.get("fence") or 0)
+        except Exception as exc:
+            return {
+                "ok": False,
+                "error": str(exc),
+                "admit_ms": admit_ms,
+                "ingest_ms": 0.0,
+                "ms": (time.perf_counter() - started) * 1000,
+            }
+        event = event_for(row)
+        if fence:
+            event["fence"] = fence
+        t1 = time.perf_counter()
+        ok, err = emit_event_sync(event)
+        ingest_ms = (time.perf_counter() - t1) * 1000
+        return {
+            "ok": ok and decision in {"ok", "warn"},
+            "error": err,
+            "decision": decision,
+            "admit_ms": admit_ms,
+            "ingest_ms": ingest_ms,
+            "ms": (time.perf_counter() - started) * 1000,
+            "micro": row["micro"],
+            "customer_id": row["customer_id"],
+            "run_id": row["run_id"],
+        }
+
+    def drive_fn(waves: list[list[dict]], fn) -> dict:
+        started = time.perf_counter()
+        results = []
+        for rows in waves:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for result in pool.map(fn, rows):
+                    results.append(result)
+        elapsed = time.perf_counter() - started
+        latencies = [r["ms"] for r in results]
+        return {
+            "elapsed_s": elapsed,
+            "requests": len(results),
+            "failures": sum(1 for r in results if not r.get("ok")),
+            "throughput_rps": (len(results) / elapsed) if elapsed else 0,
+            "latency_ms": pct(latencies),
+            "admit_latency_ms": pct([r["admit_ms"] for r in results if "admit_ms" in r]),
+            "ingest_latency_ms": pct([r["ingest_ms"] for r in results if "ingest_ms" in r]),
+            "ok": all(r.get("ok") for r in results),
+        }
+
+    try:
+        stack.start_redis()
+        os.environ["REDIS_URL"] = stack.redis_url
+        seed_workspace()
+        out["environment"] = environment(stack)
+        from agentcogs.client import reset_client as _reset
+
+        def prep(seed: int, single_tenant: bool = False):
+            stack.stop_api()
+            stack.restart_redis()
+            os.environ["REDIS_URL"] = stack.redis_url
+            reset_tables()
+            outbox.clear_outbox()
+            stack.fault = ""
+            stack.reconcile_seconds = 3600
+            stack.start_api()
+            _reset()
+            connect_sdk(stack)
+            owners, replays, expected = build_plan(seed, runs)
+            if single_tenant:
+                for row in owners + replays:
+                    row["customer_id"] = "tenant_a"
+                expected = {
+                    "tenant_a": sum(int(r["micro"]) for r in owners),
+                    "tenant_b": 0,
+                }
+            return owners, replays, expected
+
+        # 1) Durable outbox (SDK) vs direct HTTP ingest
+        owners, replays, expected = prep(1)
+        via_outbox = drive([owners, replays], workers, None)
+        ok, detail = matches(accounting(), expected, runs)
+        out["cells"].append(
+            {
+                "name": "after_durable_outbox",
+                "path": "sdk_outbox_emit",
+                "ok": ok,
+                "check": detail,
+                **via_outbox,
+            }
+        )
+
+        owners, replays, expected = prep(2)
+        direct = drive_fn([owners, replays], direct_ingest)
+        ok, detail = matches(accounting(), expected, runs)
+        out["cells"].append(
+            {
+                "name": "before_durable_outbox",
+                "path": "direct_http_ingest",
+                "ok": ok and direct["ok"],
+                "check": detail,
+                **direct,
+            }
+        )
+
+        # 2) Ingest only vs admit + ingest
+        owners, replays, expected = prep(3)
+        ingest_only = drive([owners, replays], workers, None)
+        ok, detail = matches(accounting(), expected, runs)
+        out["cells"].append(
+            {
+                "name": "before_admission_reservations",
+                "path": "ingest_only",
+                "ok": ok,
+                "check": detail,
+                **ingest_only,
+            }
+        )
+
+        owners, replays, expected = prep(4)
+        with_admit = drive_fn([owners, replays], admit_then_ingest)
+        ok, detail = matches(accounting(), expected, runs)
+        out["cells"].append(
+            {
+                "name": "after_admission_reservations",
+                "path": "admit_then_ingest",
+                "ok": ok and with_admit["ok"],
+                "check": detail,
+                **with_admit,
+            }
+        )
+
+        # 3) Single-tenant vs multi-tenant
+        owners, replays, expected = prep(5, single_tenant=True)
+        single = drive([owners, replays], workers, None)
+        ok, detail = matches(accounting(), expected, runs)
+        out["cells"].append(
+            {
+                "name": "single_tenant",
+                "ok": ok,
+                "check": detail,
+                **single,
+            }
+        )
+
+        owners, replays, expected = prep(6, single_tenant=False)
+        multi = drive([owners, replays], workers, None)
+        ok, detail = matches(accounting(), expected, runs)
+        out["cells"].append(
+            {
+                "name": "multi_tenant",
+                "ok": ok,
+                "check": detail,
+                **multi,
+            }
+        )
+
+        # 4) Recovery while admissions and ingestion stay active
+        owners, replays, expected = build_plan(200, min(runs, 200))
+        reset_tables()
+        outbox.clear_outbox()
+        stack.fault = "after_commit"
+        stack.fault_after = 20
+        stack.reconcile_seconds = 3600
+        stack.start_api()
+        _reset()
+        connect_sdk(stack)
+        drive([owners, replays], workers, None)
+        died = stack.api is not None and stack.api.poll() is not None
+        if not died:
+            out["cells"].append(
+                {"name": "recovery_admit_and_ingest", "ok": False, "problems": ["api did not exit"]}
+            )
+        else:
+            redis_restart_s = stack.restart_redis()
+            recovery_started = time.perf_counter()
+            os.environ["REDIS_URL"] = stack.redis_url
+            stack.fault = ""
+            stack.reconcile_seconds = 0.5
+            stack.start_api()
+            _reset()
+            connect_sdk(stack)
+            import threading
+
+            extra = {"tenant_a": 0, "tenant_b": 0, "runs": 0, "admits": 0}
+            stop = {"stop": False}
+
+            def dual_writer() -> None:
+                index = 0
+                while not stop["stop"]:
+                    tenant = "tenant_a" if index % 2 == 0 else "tenant_b"
+                    tokens, micro = lanes_for(index)
+                    row = {
+                        "run_id": str(
+                            uuid.uuid5(
+                                uuid.NAMESPACE_URL,
+                                f"agentcogs-compare-extra:{index}",
+                            )
+                        ),
+                        "customer_id": tenant,
+                        "tokens": tokens,
+                        "micro": micro,
+                    }
+                    fence = 0
+                    try:
+                        body = admit_run(tenant, row["run_id"], max(micro, 1))
+                        fence = int(body.get("fence") or 0)
+                        extra["admits"] += 1
+                    except Exception:
+                        pass
+                    event = event_for(row)
+                    if fence:
+                        event["fence"] = fence
+                    started = time.perf_counter()
+                    ok, err = emit_event_sync(event)
+                    if not ok:
+                        ok, err = emit_event_sync(event)
+                    if ok:
+                        extra[tenant] += micro
+                        extra["runs"] += 1
+                    index += 1
+
+            writer = threading.Thread(target=dual_writer, daemon=True)
+            writer.start()
+            drive([owners, replays], workers, None)
+            stop["stop"] = True
+            writer.join(timeout=30)
+            combined = {
+                "tenant_a": expected["tenant_a"] + extra["tenant_a"],
+                "tenant_b": expected["tenant_b"] + extra["tenant_b"],
+            }
+            recovery_s, detail = wait_until_match(
+                combined, len(owners) + extra["runs"], 90, recovery_started
+            )
+            out["cells"].append(
+                {
+                    "name": "recovery_admit_and_ingest",
+                    "ok": not detail["problems"],
+                    "redis_restart_s": redis_restart_s,
+                    "recovery_s": recovery_s,
+                    "extra_runs": extra["runs"],
+                    "extra_admits": extra["admits"],
+                    "check": detail,
+                }
+            )
+            stack.stop_api()
+
+        out["ok"] = all(cell.get("ok") for cell in out["cells"])
+        path = RESULTS / "v031-compare.json"
+        path.write_text(json.dumps(out, indent=2), encoding="utf-8")
+        print(json.dumps({"wrote": str(path), "ok": out["ok"], "cells": len(out["cells"])}))
+        if not out["ok"]:
+            raise SystemExit(1)
+    finally:
+        try:
+            http.close()
+        except Exception:
+            pass
+        stack.close()
+
+
 if __name__ == "__main__":
     if os.environ.get("ACCOUNTING_BENCH_PROFILE") == "1":
         profile_main()
     elif os.environ.get("ACCOUNTING_BENCH_SCALE") == "1":
         scale_main()
+    elif os.environ.get("ACCOUNTING_BENCH_COMPARE") == "1":
+        compare_main()
     else:
         main()

@@ -79,15 +79,53 @@ def _connect() -> sqlite3.Connection:
     cols = {row[1] for row in conn.execute("PRAGMA table_info(outbox)").fetchall()}
     if "status" not in cols:
         conn.execute("ALTER TABLE outbox ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'")
+        cols.add("status")
     if "workspace_id" not in cols:
         conn.execute("ALTER TABLE outbox ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''")
+        cols.add("workspace_id")
     if "destination" not in cols:
         conn.execute("ALTER TABLE outbox ADD COLUMN destination TEXT NOT NULL DEFAULT ''")
+        cols.add("destination")
     if "reason" not in cols:
         conn.execute("ALTER TABLE outbox ADD COLUMN reason TEXT")
-    # Older DBs used run_id PRIMARY KEY; recreate if needed is too destructive.
-    # New inserts use composite uniqueness via INSERT OR IGNORE on (workspace_id, run_id)
-    # when the table was created with the new schema.
+        cols.add("reason")
+    # Legacy tables used run_id PRIMARY KEY. Migrate in place to (workspace_id, run_id).
+    create_sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='outbox'"
+    ).fetchone()
+    ddl = " ".join((create_sql[0] or "").upper().split()) if create_sql else ""
+    if ddl and "PRIMARY KEY (WORKSPACE_ID, RUN_ID)" not in ddl:
+        conn.execute("ALTER TABLE outbox RENAME TO outbox_legacy_pk")
+        conn.execute(
+            """
+            CREATE TABLE outbox (
+                run_id      TEXT NOT NULL,
+                payload     TEXT NOT NULL,
+                attempts    INTEGER NOT NULL DEFAULT 0,
+                next_retry  INTEGER NOT NULL DEFAULT 0,
+                created_at  INTEGER NOT NULL,
+                status      TEXT NOT NULL DEFAULT 'pending',
+                workspace_id TEXT NOT NULL DEFAULT '',
+                destination TEXT NOT NULL DEFAULT '',
+                reason      TEXT,
+                PRIMARY KEY (workspace_id, run_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO outbox
+              (run_id, payload, attempts, next_retry, created_at, status,
+               workspace_id, destination, reason)
+            SELECT run_id, payload, attempts, next_retry, created_at,
+                   COALESCE(status, 'pending'),
+                   COALESCE(workspace_id, ''),
+                   COALESCE(destination, ''),
+                   reason
+            FROM outbox_legacy_pk
+            """
+        )
+        conn.execute("DROP TABLE outbox_legacy_pk")
     _CONN = conn
     _CONN_PATH = _DB_PATH
     return conn
