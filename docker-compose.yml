@@ -2,9 +2,10 @@ services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_PASSWORD: dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev}
       POSTGRES_DB: agentcogs
-    ports: ["5432:5432"]
+    # Localhost only — do not publish Postgres on all interfaces with a weak password.
+    ports: ["127.0.0.1:5432:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -14,7 +15,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
@@ -26,7 +27,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://postgres:dev@postgres:5432/agentcogs
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-dev}@postgres:5432/agentcogs
     volumes:
       - ./backend/migrations/versions:/migrations:ro
     entrypoint: >
@@ -46,22 +47,22 @@ services:
       redis:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://postgres:dev@postgres:5432/agentcogs
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-dev}@postgres:5432/agentcogs
       REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:-selfhost-dev-secret-change-me}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env — run: openssl rand -hex 32}
       CORS_ORIGINS: http://localhost:3000,http://localhost:5173
       ENVIRONMENT: selfhost
       APP_BASE_URL: http://localhost:3000
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]
 
   dashboard:
     build:
       context: ./dashboard
-      args:
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+    args:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
     depends_on:
       - api
-    ports: ["3000:80"]
+    ports: ["127.0.0.1:3000:80"]
 
 volumes:
   pgdata:
