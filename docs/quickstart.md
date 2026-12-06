@@ -35,6 +35,9 @@ To run the API and the dashboard for your own customers:
 git clone https://github.com/vaibhav11123/agentcogs.git
 cd agentcogs
 cp .env.selfhost.example .env
+# fill the empty JWT_SECRET= line (compose will not start without it)
+secret=$(openssl rand -hex 32)
+sed -i.bak "s/^JWT_SECRET=.*/JWT_SECRET=${secret}/" .env && rm -f .env.bak
 docker compose up -d --build
 # applies SQL migrations (including 0.3.0 reservations) before the API serves
 ```

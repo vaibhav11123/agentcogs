@@ -25,6 +25,10 @@ Call `set_customer(tenant_id)` before `run()`, or pass `customer_id=` to `run()`
 
 The API is on 0.3.0+ code without migrations `006`/`007`. Redeploy so the image entrypoint runs `python scripts/migrate.py`, or run that script once against `DATABASE_URL`, then restart. Self-host: `docker compose up -d --build` (migrate service + API boot both apply SQL).
 
+## `JWT_SECRET` / compose won’t start
+
+Root compose requires `JWT_SECRET` in `.env` (no default). Generate one with `openssl rand -hex 32`. Dead Railway/Vercel tokens in `.env.deploy.local` should be cleared and replaced, then `./scripts/sync_deploy_secrets.sh`.
+
 ## Costs show as $0.0000
 
 `agentcogs init` does not post zero. `agentcogs status` shows `incurred_micro` 24600 for the one sample event, which is $0.0246. A `run()` block that makes no instrumented call still posts zero. The local ledger does not look up a live provider price.

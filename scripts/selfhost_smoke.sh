@@ -13,6 +13,14 @@ trap cleanup EXIT
 if [[ ! -f .env ]]; then
   cp .env.selfhost.example .env
 fi
+if ! grep -qE '^JWT_SECRET=[0-9a-fA-F]{32,}$' .env; then
+  secret="$(openssl rand -hex 32)"
+  if grep -q '^JWT_SECRET=' .env; then
+    sed -i.bak "s/^JWT_SECRET=.*/JWT_SECRET=${secret}/" .env && rm -f .env.bak
+  else
+    echo "JWT_SECRET=${secret}" >> .env
+  fi
+fi
 
 docker compose up -d --build
 

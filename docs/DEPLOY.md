@@ -140,7 +140,15 @@ A hosted API and magic-link email are not the path a new person uses. Use the se
 
 ## 5. Optional: GitHub Actions
 
-Add repo secrets `RAILWAY_TOKEN`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, then run **Deploy production** by hand from the Actions tab. A push to `main` does not deploy. If a token is unset, that manual run skips the missing provider and finishes green. See [.github/workflows/deploy-production.yml](../.github/workflows/deploy-production.yml).
+Create fresh Railway and Vercel tokens (never a Railway project UUID). Put them in gitignored `.env.deploy.local`, then:
+
+```bash
+cp .env.deploy.local.example .env.deploy.local
+# paste RAILWAY_TOKEN / VERCEL_TOKEN
+./scripts/sync_deploy_secrets.sh
+```
+
+That sets `RAILWAY_TOKEN`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and `VERCEL_PROJECT_ID` without printing values. Run **Deploy production** by hand from the Actions tab. A push to `main` does not deploy. If a token is unset, that manual run skips the missing provider and finishes green. See [.github/workflows/deploy-production.yml](../.github/workflows/deploy-production.yml).
 
 ---
 
@@ -150,14 +158,18 @@ One-command full stack at the repo root (Postgres, Redis, migrations, API, dashb
 
 ```bash
 cp .env.selfhost.example .env
+secret=$(openssl rand -hex 32)
+sed -i.bak "s/^JWT_SECRET=.*/JWT_SECRET=${secret}/" .env && rm -f .env.bak
 docker compose up -d --build
 ```
+
+Ports bind to `127.0.0.1` only (Postgres/Redis/API/dashboard).
 
 1. Open http://localhost:3000 and choose **Create my workspace**. No email. The API key is on the next screen, inside the install command.
 2. Copy that command. It installs `agentcogs` from PyPI and already contains the key, the workspace id, and `http://localhost:8000`.
 3. Run one agent call, open the customer, and type the monthly fee. Margin is that fee minus the cost.
 
-The setup endpoint that creates the workspace is open on a self-hosted process. Keep port 8000 on localhost. Slack buttons open `http://localhost:3000`. Set `APP_BASE_URL` if the dashboard is served somewhere else.
+The setup endpoint that creates the workspace is open on a self-hosted process. Keep it on localhost. Slack buttons open `http://localhost:3000`. Set `APP_BASE_URL` if the dashboard is served somewhere else.
 
 Contributor install from this repo, if you are changing the SDK:
 
