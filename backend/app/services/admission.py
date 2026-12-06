@@ -226,14 +226,23 @@ async def write_hold(
 
 
 async def expire_reservations(db) -> int:
-    result = await db.execute(
-        """
-        UPDATE reservations
-        SET state = 'uncertain'
-        WHERE state IN ('reserved', 'executing')
-          AND created_at <= NOW() - interval '24 hours'
-        """
-    )
+    try:
+        result = await db.execute(
+            """
+            UPDATE reservations
+            SET state = 'uncertain'
+            WHERE state IN ('reserved', 'executing')
+              AND created_at <= NOW() - interval '24 hours'
+            """
+        )
+    except Exception as exc:
+        if "reservations" in str(exc) and "does not exist" in str(exc):
+            log.error(
+                "reservations table missing; apply migrations "
+                "(backend/scripts/migrate.py) then restart"
+            )
+            return 0
+        raise
     # asyncpg returns "UPDATE N"
     try:
         return int(str(result).split()[-1])
@@ -243,13 +252,22 @@ async def expire_reservations(db) -> int:
 
 async def rebuild_holds(db, redis) -> int:
     """Restore Redis holds from Postgres, then mark admissions ready."""
-    rows = await db.fetch(
-        """
-        SELECT workspace_id, customer_id, run_id, estimate_micro, state, fence
-        FROM reservations
-        WHERE state IN ('reserved', 'executing', 'uncertain')
-        """
-    )
+    try:
+        rows = await db.fetch(
+            """
+            SELECT workspace_id, customer_id, run_id, estimate_micro, state, fence
+            FROM reservations
+            WHERE state IN ('reserved', 'executing', 'uncertain')
+            """
+        )
+    except Exception as exc:
+        await set_admissions_ready(redis, False)
+        if "reservations" in str(exc) and "does not exist" in str(exc):
+            log.error(
+                "reservations table missing; apply migrations "
+                "(backend/scripts/migrate.py) then restart"
+            )
+        raise
     count = 0
     totals: dict[tuple[str, str], int] = {}
     try:

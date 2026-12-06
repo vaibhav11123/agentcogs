@@ -36,6 +36,7 @@ git clone https://github.com/vaibhav11123/agentcogs.git
 cd agentcogs
 cp .env.selfhost.example .env
 docker compose up -d --build
+# applies SQL migrations (including 0.3.0 reservations) before the API serves
 ```
 
 Open http://localhost:3000 and choose **Create my workspace**. No email. The next screen shows the install command with your API key and workspace id filled in.

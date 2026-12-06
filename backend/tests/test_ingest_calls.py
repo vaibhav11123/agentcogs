@@ -19,7 +19,6 @@ if (not DATABASE_URL or not REDIS_URL) and os.environ.get("GITHUB_ACTIONS"):
     pytest.fail("DATABASE_URL and REDIS_URL are required in GitHub Actions")
 
 FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "kernel"
-VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 API_KEY = "acg_live_ledgerkernel"
 
 
@@ -41,11 +40,9 @@ async def _reset() -> None:
     _pg_cache.clear()
     conn = await asyncpg.connect(DATABASE_URL)
     try:
-        await conn.execute("DROP SCHEMA public CASCADE")
-        await conn.execute("CREATE SCHEMA public")
-        await conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
-        for path in sorted(VERSIONS.glob("*.sql")):
-            await conn.execute(path.read_text())
+        from _schema import wipe_public
+
+        await wipe_public(conn)
         from app.auth import hash_api_key
 
         ws = await conn.fetchval(

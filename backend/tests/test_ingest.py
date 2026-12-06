@@ -1,6 +1,6 @@
 import time
 import uuid
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -41,6 +41,32 @@ async def test_health(mock_app):
         resp = await client.get("/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_health_ready_requires_reservations(mock_app):
+    app, mock_db, mock_redis = mock_app
+    mock_redis.ping = AsyncMock(return_value=True)
+    mock_redis.get = AsyncMock(return_value="1")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/health/ready")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["checks"]["reservations"] == "ok"
+
+    async def _no_reservations(sql, *args, **kwargs):
+        if "to_regclass" in sql:
+            return False
+        if sql.strip() == "SELECT 1":
+            return 1
+        return None
+
+    mock_db.fetchval = AsyncMock(side_effect=_no_reservations)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/health/ready")
+    assert resp.status_code == 503
+    assert "missing" in resp.json()["checks"]["reservations"]
 
 
 @pytest.mark.asyncio

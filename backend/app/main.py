@@ -115,6 +115,26 @@ async def health_ready(request: Request):
     except Exception as e:
         checks["redis"] = str(e)
         ok = False
+    # 0.3.0 admissions rebuild needs this table; missing means migrate/redeploy.
+    try:
+        has_reservations = await request.app.state.db.fetchval(
+            "SELECT to_regclass('public.reservations') IS NOT NULL"
+        )
+        if has_reservations:
+            checks["reservations"] = "ok"
+        else:
+            checks["reservations"] = "missing — run migrate / redeploy for 0.3.0"
+            ok = False
+    except Exception as e:
+        checks["reservations"] = str(e)
+        ok = False
+    try:
+        from .services.admission import admissions_ready
+
+        ready = await admissions_ready(request.app.state.redis)
+        checks["admissions"] = "ok" if ready else "rebuilding"
+    except Exception as e:
+        checks["admissions"] = str(e)
     from fastapi.responses import JSONResponse
 
     body = {

@@ -21,6 +21,10 @@ Call `set_customer(tenant_id)` before `run()`, or pass `customer_id=` to `run()`
 - Local API: `AGENTCOGS_ENDPOINT=http://localhost:8000` and backend running (`./tools/start_demo.sh` or `uvicorn`).
 - Set `AGENTCOGS_ENDPOINT` to the API you are running. The package default host is not serving a public API right now.
 
+## `/health/ready` says reservations missing
+
+The API is on 0.3.0+ code without migrations `006`/`007`. Redeploy so the image entrypoint runs `python scripts/migrate.py`, or run that script once against `DATABASE_URL`, then restart. Self-host: `docker compose up -d --build` (migrate service + API boot both apply SQL).
+
 ## Costs show as $0.0000
 
 `agentcogs init` does not post zero. `agentcogs status` shows `incurred_micro` 24600 for the one sample event, which is $0.0246. A `run()` block that makes no instrumented call still posts zero. The local ledger does not look up a live provider price.
