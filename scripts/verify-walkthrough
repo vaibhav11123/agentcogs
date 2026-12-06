@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Check claims.yaml symbols/tests and diagram basics. Does not grade prose."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main() -> int:
+    claims = yaml.safe_load((ROOT / "docs/engineering/claims.yaml").read_text())
+    errors = []
+    for row in claims:
+        if row.get("status") != "verified":
+            continue
+        symbol = row.get("symbol") or ""
+        if ":" in symbol:
+            path, _fn = symbol.split(":", 1)
+            if not (ROOT / path).exists():
+                errors.append(f"missing symbol file {path} for {row['id']}")
+        for test in row.get("tests") or []:
+            if "::" in test:
+                path = test.split("::", 1)[0]
+            else:
+                path = test
+            if not (ROOT / path).exists():
+                errors.append(f"missing test {path} for {row['id']}")
+    diagrams = ROOT / "docs/diagrams"
+    for svg in diagrams.glob("*.svg"):
+        text = svg.read_text()
+        if "<title" not in text and "class=\"title\"" not in text:
+            errors.append(f"{svg.name}: missing title")
+        if "Legend" not in text and "legend" not in text:
+            errors.append(f"{svg.name}: missing legend")
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 1
+    print(f"ok {len(claims)} claims")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

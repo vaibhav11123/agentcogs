@@ -70,7 +70,7 @@ def _try_gh_cli() -> Optional[int]:
 
     try:
         result = subprocess.run(
-            [gh, "api", "--method", "PUT", f"/user/starred/vaibhav11123/agentcogs"],
+            [gh, "api", "--method", "PUT", "/user/starred/vaibhav11123/agentcogs"],
             check=False,
             capture_output=True,
             text=True,

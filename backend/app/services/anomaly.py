@@ -27,21 +27,52 @@ async def check_anomaly(
     current_usd: float,
 ):
     try:
-        stats = await db.fetchrow(
-            """
-            SELECT AVG(total_usd) AS mean,
-                   STDDEV(total_usd) AS stddev,
-                   COUNT(*) AS n
-            FROM cost_events
-            WHERE customer_id = $1 AND workflow_id = $2
-              AND ts > NOW() - INTERVAL '30 days'
-              AND id != $3
-              AND status = 'completed'
-            """,
-            customer_id,
-            workflow_id,
-            cost_event_id,
-        )
+        cache_key = f"anomaly:stats:{customer_id}:{workflow_id}"
+        cached = None
+        try:
+            cached = await redis.get(cache_key)
+        except Exception:
+            cached = None
+        if cached:
+            import json
+
+            payload = json.loads(cached)
+            mean = payload.get("mean")
+            stddev = payload.get("stddev")
+            n = int(payload.get("n") or 0)
+            stats = {"mean": mean, "stddev": stddev, "n": n}
+        else:
+            stats = await db.fetchrow(
+                """
+                SELECT AVG(total_usd) AS mean,
+                       STDDEV(total_usd) AS stddev,
+                       COUNT(*) AS n
+                FROM cost_events
+                WHERE customer_id = $1 AND workflow_id = $2
+                  AND ts > NOW() - INTERVAL '30 days'
+                  AND id != $3
+                  AND status = 'completed'
+                """,
+                customer_id,
+                workflow_id,
+                cost_event_id,
+            )
+            try:
+                import json
+
+                await redis.setex(
+                    cache_key,
+                    60,
+                    json.dumps(
+                        {
+                            "mean": float(stats["mean"]) if stats["mean"] is not None else None,
+                            "stddev": float(stats["stddev"]) if stats["stddev"] is not None else None,
+                            "n": int(stats["n"] or 0),
+                        }
+                    ),
+                )
+            except Exception:
+                pass
 
         n = stats["n"]
         flagged = False

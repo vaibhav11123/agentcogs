@@ -1,0 +1,90 @@
+- id: INV-01
+  claim: One fingerprint is one charge
+  status: verified
+  symbol: backend/app/routes/ingest.py::ingest
+  tests:
+    - backend/tests/history/test_invariants.py::test_inv01_duplicate_one_effect
+  scenario: duplicate-delivery
+  artifact: null
+  assumption: same workspace
+- id: INV-02
+  claim: Same run id in two workspaces is two facts
+  status: verified
+  symbol: backend/app/routes/ingest.py::ingest
+  tests:
+    - backend/tests/test_workspace_run_id.py::test_inv02_two_workspaces_one_run_id
+  scenario: null
+  artifact: null
+  assumption: migrated to composite PK
+- id: INV-03
+  claim: Allocations sum to incurred for a priced run
+  status: verified
+  symbol: src/agentcogs/kernel/attribute.py::split_equal
+  tests:
+    - tests/test_attribute_properties.py
+  scenario: shared-cache
+  artifact: null
+  assumption: nested tree present
+- id: INV-04
+  claim: Replay settles the stored month
+  status: verified
+  symbol: backend/app/routes/ingest.py::_on_duplicate
+  tests:
+    - backend/tests/test_month_replay.py::test_inv04_february_replay_keeps_january
+  scenario: null
+  artifact: null
+  assumption: receipt or fact exists
+- id: INV-05
+  claim: After quiescence Redis spent matches receipts
+  status: verified
+  symbol: backend/app/jobs/reconcile.py::reconcile
+  tests:
+    - backend/tests/history/test_invariants.py::test_inv05_redis_equals_ledger_after_quiesce
+  scenario: null
+  artifact: null
+  assumption: writers stopped
+- id: INV-06
+  claim: Settle and release are fenced and once
+  status: verified
+  symbol: backend/app/kernel/admit.lua
+  tests:
+    - backend/tests/history/test_invariants.py::test_inv06_two_workers_one_settle
+  scenario: null
+  artifact: null
+  assumption: fence matches
+- id: INV-07
+  claim: Redis restart rebuilds holds before enforcing admit
+  status: verified
+  symbol: backend/app/services/admission.py::rebuild_holds
+  tests:
+    - backend/tests/history/test_invariants.py::test_inv07_redis_restart_rebuilds_holds
+  scenario: null
+  artifact: null
+  assumption: enforcement on
+- id: INV-08
+  claim: A timeout is indeterminate until an authoritative read
+  status: verified
+  symbol: backend/tests/history/oracle.py::Oracle
+  tests:
+    - backend/tests/history/test_oracle.py::test_inv08_timeout_that_committed_is_indeterminate
+  scenario: crash-before-settle
+  artifact: null
+  assumption: fact may exist
+- id: INV-09
+  claim: Unknown usage is never stored as zero dollars
+  status: verified
+  symbol: src/agentcogs/_shekel_compat.py::lanes_from_usage
+  tests:
+    - tests/test_provenance.py
+  scenario: null
+  artifact: null
+  assumption: missing usage object
+- id: INV-10
+  claim: Anthropic inclusive input is uncached plus cache read plus cache write
+  status: verified
+  symbol: src/agentcogs/_shekel_compat.py::genai_usage
+  tests:
+    - tests/test_usage_normalization.py
+  scenario: pricing
+  artifact: null
+  assumption: Anthropic usage fields present

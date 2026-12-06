@@ -17,6 +17,7 @@ from .instrument import customer, instrument
 from .errors import (
     AgentCOGSError,
     ConfigurationError,
+    CustomerBudgetBusyError,
     CustomerBudgetExceededError,
     PingError,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "ShutdownResult",
     "AgentCOGSError",
     "CustomerBudgetExceededError",
+    "CustomerBudgetBusyError",
     "ConfigurationError",
     "PingError",
 ]

@@ -9,7 +9,7 @@ from pydantic import BaseModel, EmailStr
 
 from ..auth import generate_api_key, hash_api_key, issue_jwt, key_last4
 from ..config import settings
-from ..deps import auth_workspace_by_jwt, rate_limit_auth_relaxed, rate_limit_auth_strict
+from ..deps import rate_limit_auth_relaxed, rate_limit_auth_strict
 
 log = logging.getLogger("agentcogs.auth")
 router = APIRouter()

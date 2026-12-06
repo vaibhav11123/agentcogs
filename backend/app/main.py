@@ -16,6 +16,7 @@ from .jobs.reconcile import reconcile
 from .routes import (
     ingest,
     budget,
+    admissions,
     heartbeat,
     customers,
     leaderboard,
@@ -31,6 +32,7 @@ from .routes import (
     onboarding,
     installation,
 )
+from .services.admission import expire_reservations, rebuild_holds
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -41,12 +43,21 @@ async def lifespan(app: FastAPI):
     app.state.redis = create_redis()
     logging.info("agentcogs backend started, env=%s", settings.environment)
 
+    try:
+        await rebuild_holds(app.state.db, app.state.redis)
+    except Exception:
+        logging.exception("admission hold rebuild failed at startup")
+
     async def _loop() -> None:
         while True:
             try:
                 await reconcile(app.state.db, app.state.redis)
             except Exception:
                 logging.exception("reconcile sweep failed")
+            try:
+                await expire_reservations(app.state.db)
+            except Exception:
+                logging.exception("expire_reservations failed")
             await asyncio.sleep(settings.reconcile_interval_seconds)
 
     task = asyncio.create_task(_loop())
@@ -76,6 +87,14 @@ app.add_middleware(
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.get("/health/load")
+async def health_load(request: Request):
+    db = request.app.state.db
+    if hasattr(db, "snapshot"):
+        return db.snapshot()
+    return {"pool_wait_ms": {"n": 0}, "sql_ms": {"n": 0}}
 
 
 @app.get("/health/ready")
@@ -112,6 +131,7 @@ app.include_router(sdk.router, tags=["sdk"])
 app.include_router(onboarding.router, tags=["onboarding"])
 app.include_router(installation.router, tags=["installation"])
 app.include_router(budget.router, tags=["budget"])
+app.include_router(admissions.router, tags=["admissions"])
 app.include_router(customers.router, tags=["customers"])
 app.include_router(leaderboard.router, tags=["dashboard"])
 app.include_router(summary.router, tags=["dashboard"])

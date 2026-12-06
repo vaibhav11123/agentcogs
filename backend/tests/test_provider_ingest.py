@@ -19,10 +19,10 @@ REDIS_URL = os.environ.get("REDIS_URL", "").strip()
 if (not DATABASE_URL or not REDIS_URL) and not os.environ.get("GITHUB_ACTIONS"):
     pytest.skip("DATABASE_URL and REDIS_URL are required", allow_module_level=True)
 
-from mimic_providers import ANTHROPIC_USAGE, OPENAI_USAGE
-from test_ingest_calls import API_KEY, _reset
+from mimic_providers import ANTHROPIC_USAGE, OPENAI_USAGE  # noqa: E402
+from test_ingest_calls import API_KEY, _reset  # noqa: E402
 
-from agentcogs.provider_watch import priced_calls
+from agentcogs.provider_watch import priced_calls  # noqa: E402
 
 
 @pytest.fixture

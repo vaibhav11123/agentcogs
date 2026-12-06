@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="280" color-scheme="light dark">
+<style>
+rect { fill: #fff; stroke: #222; stroke-width: 1; rx: 12; }
+text { font-family: system-ui, sans-serif; font-size: 14px; fill: #111; }
+.title { font-size: 16px; font-weight: 600; }
+.legend { font-size: 12px; }
+line, path { stroke: #222; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+@media (prefers-color-scheme: dark) {
+  rect { fill: #1e1e1e; stroke: #ddd; }
+  text { fill: #f0f0f0; }
+  line, path { stroke: #ddd; }
+}
+</style>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="#222"/>
+  </marker>
+</defs>
+<text x="20" y="28" class="title">State — admission reservation</text>
+<rect x="40" y="80" width="110" height="60"/>
+<text x="95.0" y="108" text-anchor="middle">reserved</text>
+<rect x="180" y="80" width="110" height="60"/>
+<text x="235.0" y="108" text-anchor="middle">executing</text>
+<rect x="320" y="80" width="110" height="60"/>
+<text x="375.0" y="108" text-anchor="middle">settled</text>
+<rect x="460" y="80" width="110" height="60"/>
+<text x="515.0" y="108" text-anchor="middle">released</text>
+<rect x="600" y="80" width="110" height="60"/>
+<text x="655.0" y="108" text-anchor="middle">uncertain</text>
+<line x1="150" y1="110" x2="180" y2="110"/>
+<text x="165.0" y="104.0" text-anchor="middle" class="legend">renew</text>
+<line x1="290" y1="110" x2="320" y2="110"/>
+<text x="305.0" y="104.0" text-anchor="middle" class="legend">ingest</text>
+<line x1="150" y1="140" x2="460" y2="140"/>
+<text x="305.0" y="134.0" text-anchor="middle" class="legend">release</text>
+<line x1="290" y1="140" x2="600" y2="140"/>
+<text x="445.0" y="134.0" text-anchor="middle" class="legend">timeout</text>
+
+<text x="20" y="260" class="legend">Legend: Dashed uncertain is still held money.</text>
+</svg>

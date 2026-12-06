@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="280" color-scheme="light dark">
+<style>
+rect { fill: #fff; stroke: #222; stroke-width: 1; rx: 12; }
+text { font-family: system-ui, sans-serif; font-size: 14px; fill: #111; }
+.title { font-size: 16px; font-weight: 600; }
+.legend { font-size: 12px; }
+line, path { stroke: #222; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+@media (prefers-color-scheme: dark) {
+  rect { fill: #1e1e1e; stroke: #ddd; }
+  text { fill: #f0f0f0; }
+  line, path { stroke: #ddd; }
+}
+</style>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="#222"/>
+  </marker>
+</defs>
+<text x="20" y="28" class="title">C4 Containers — AgentCOGS</text>
+<rect x="40" y="80" width="120" height="70"/>
+<text x="100.0" y="108" text-anchor="middle">SDK</text>
+<text x="100.0" y="128" text-anchor="middle" class="legend">container</text>
+<rect x="220" y="80" width="120" height="70"/>
+<text x="280.0" y="108" text-anchor="middle">API</text>
+<text x="280.0" y="128" text-anchor="middle" class="legend">container</text>
+<rect x="400" y="80" width="120" height="70"/>
+<text x="460.0" y="108" text-anchor="middle">Postgres</text>
+<text x="460.0" y="128" text-anchor="middle" class="legend">container</text>
+<rect x="580" y="80" width="120" height="70"/>
+<text x="640.0" y="108" text-anchor="middle">Redis</text>
+<text x="640.0" y="128" text-anchor="middle" class="legend">container</text>
+<line x1="160" y1="115" x2="220" y2="115"/>
+<text x="190.0" y="109.0" text-anchor="middle" class="legend">HTTPS</text>
+<line x1="340" y1="115" x2="400" y2="115"/>
+<text x="370.0" y="109.0" text-anchor="middle" class="legend">SQL</text>
+<line x1="340" y1="140" x2="580" y2="140"/>
+<text x="460.0" y="134.0" text-anchor="middle" class="legend">Lua</text>
+
+<text x="20" y="260" class="legend">Legend: Containers inside the AgentCOGS system.</text>
+</svg>

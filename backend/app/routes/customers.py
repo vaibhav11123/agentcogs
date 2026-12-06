@@ -63,9 +63,6 @@ async def import_customers(
     redis = request.app.state.redis
 
     if settings.environment != "selfhost" and ws["plan"] == "free":
-        count = await db.fetchval(
-            "SELECT COUNT(*) FROM customers WHERE workspace_id = $1", ws["id"]
-        )
         new_ids = {c.external_id for c in body.customers}
         existing = await db.fetch(
             "SELECT external_id FROM customers WHERE workspace_id = $1",

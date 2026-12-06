@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="280" color-scheme="light dark">
+<style>
+rect { fill: #fff; stroke: #222; stroke-width: 1; rx: 12; }
+text { font-family: system-ui, sans-serif; font-size: 14px; fill: #111; }
+.title { font-size: 16px; font-weight: 600; }
+.legend { font-size: 12px; }
+line, path { stroke: #222; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+@media (prefers-color-scheme: dark) {
+  rect { fill: #1e1e1e; stroke: #ddd; }
+  text { fill: #f0f0f0; }
+  line, path { stroke: #ddd; }
+}
+</style>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="#222"/>
+  </marker>
+</defs>
+<text x="20" y="28" class="title">Sequence — crash before settle</text>
+<rect x="60" y="80" width="140" height="70"/>
+<text x="130.0" y="108" text-anchor="middle">Commit fact</text>
+<text x="130.0" y="128" text-anchor="middle" class="legend">Postgres</text>
+<rect x="280" y="80" width="140" height="70"/>
+<text x="350.0" y="108" text-anchor="middle">Process dies</text>
+<text x="350.0" y="128" text-anchor="middle" class="legend">SDK</text>
+<rect x="500" y="80" width="140" height="70"/>
+<text x="570.0" y="108" text-anchor="middle">Replay settle</text>
+<text x="570.0" y="128" text-anchor="middle" class="legend">Redis</text>
+<line x1="200" y1="115" x2="280" y2="115"/>
+<text x="240.0" y="109.0" text-anchor="middle" class="legend">crash</text>
+<line x1="420" y1="115" x2="500" y2="115"/>
+<text x="460.0" y="109.0" text-anchor="middle" class="legend">idempotent</text>
+
+<text x="20" y="260" class="legend">Legend: One settle after replay.</text>
+</svg>

@@ -9,17 +9,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from mimic_providers import (
+from mimic_providers import (  # noqa: E402
     ANTHROPIC_USAGE,
     OPENAI_USAGE,
     ProviderMimic,
 )
 
-import agentcogs
-from agentcogs._shekel_compat import lanes_from_usage
-from agentcogs.kernel.attribute import price_call
-from agentcogs.localstore import price_book
-from agentcogs.provider_watch import micro_as_usd
+import agentcogs  # noqa: E402
+from agentcogs._shekel_compat import lanes_from_usage  # noqa: E402
+from agentcogs.kernel.attribute import price_call  # noqa: E402
+from agentcogs.localstore import price_book  # noqa: E402
+from agentcogs.provider_watch import micro_as_usd  # noqa: E402
 
 
 def test_run_prices_mimicked_provider_usage():

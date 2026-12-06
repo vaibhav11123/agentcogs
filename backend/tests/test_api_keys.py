@@ -1,13 +1,13 @@
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.auth import generate_api_key, hash_api_key, key_last4
-from conftest import API_KEY, API_KEY_HASH, CUST_ID, WS_ID
+from conftest import API_KEY, API_KEY_HASH, WS_ID
 
 
 @pytest.mark.asyncio

@@ -101,6 +101,46 @@ def lanes_from_usage(provider: str, usage: dict) -> dict:
     raise ValueError("LANE_NEGATIVE")
 
 
+_USAGE_KEYS = (
+    "input_tokens",
+    "prompt_tokens",
+    "output_tokens",
+    "completion_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+    "cache_creation",
+)
+
+_CACHE_WRITE_LANES = ("cache_write_5m", "cache_write_1h", "cache_write_30m", "cache_write_12h")
+
+
+def has_usage(usage: Any) -> bool:
+    """True when the provider reported at least one token count. A reported 0 counts."""
+    if not isinstance(usage, dict):
+        return False
+    return any(usage.get(key) is not None for key in _USAGE_KEYS)
+
+
+def genai_usage(lanes: dict | None) -> dict:
+    """OpenTelemetry GenAI (Development) usage attributes for exclusive lanes.
+
+    gen_ai.usage.input_tokens includes cache reads and cache writes. The cache
+    attributes are subsets of it. No lanes means unknown, so nothing is emitted.
+    """
+    if lanes is None:
+        return {}
+    cache_read = int(lanes.get("cache_read") or 0)
+    cache_write = sum(int(lanes.get(name) or 0) for name in _CACHE_WRITE_LANES)
+    uncached = int(lanes.get("uncached_input") or 0)
+    return {
+        "gen_ai.usage.input_tokens": uncached + cache_read + cache_write,
+        "gen_ai.usage.cache_read.input_tokens": cache_read,
+        "gen_ai.usage.cache_write.input_tokens": cache_write,
+        "gen_ai.usage.output_tokens": int(lanes.get("output") or 0),
+        "gen_ai.usage.reasoning.output_tokens": int(lanes.get("reasoning") or 0),
+    }
+
+
 def normalize_summary_data(raw: dict) -> dict:
     """Normalize summary_data() from a shekel budget context."""
     total = raw.get("total_cost")

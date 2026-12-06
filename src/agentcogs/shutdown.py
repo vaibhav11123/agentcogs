@@ -1,7 +1,7 @@
 """Graceful shutdown — drain outbox and close HTTP resources."""
 from dataclasses import dataclass
 
-from .client import emit_event_sync, reset_client, shutdown_executor
+from .client import reset_client, shutdown_executor
 from .outbox import drain, get_status
 
 

@@ -48,4 +48,4 @@ def test_normal_run_emits_event(offline_init):
         assert event["customer_id"] == "cust_y"
         assert event["workflow_id"] == "test"
         assert len(event["run_id"]) >= 8
-        assert "workspace_id" not in event
+        assert event["workspace_id"] == "ws_test"

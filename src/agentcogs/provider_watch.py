@@ -12,7 +12,7 @@ from contextvars import ContextVar
 from decimal import Decimal
 from typing import Any
 
-from ._shekel_compat import lanes_from_usage
+from ._shekel_compat import has_usage, lanes_from_usage
 from .kernel.attribute import price_call
 from .localstore import price_book
 
@@ -67,6 +67,8 @@ def priced_calls(records: list[dict]) -> dict | None:
     total = 0
     try:
         for index, record in enumerate(records):
+            if not has_usage(record["usage"]):
+                continue
             lanes = lanes_from_usage(record["provider"], record["usage"])
             _priced, micro = price_call(lanes, book)
             model = record.get("model") or "unknown"
@@ -87,6 +89,8 @@ def priced_calls(records: list[dict]) -> dict | None:
             row["_micro"] += micro
     except ValueError as exc:
         log.warning("provider usage was not priced (%s)", exc)
+        return None
+    if not calls:
         return None
     models = {
         model: {

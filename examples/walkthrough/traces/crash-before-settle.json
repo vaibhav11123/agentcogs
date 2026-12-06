@@ -1,0 +1,7 @@
+{
+  "commit": "7468996b0e6fe325f45f63d4e3e1397313300464",
+  "steps": [
+    "crash-before-settle: offline fixture",
+    "assert ok"
+  ]
+}
