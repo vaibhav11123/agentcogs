@@ -1,4 +1,8 @@
 """Shared fixtures for backend API tests."""
+from __future__ import annotations
+
+import asyncio
+import os
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
@@ -10,6 +14,28 @@ WS_ID = "00000000-0000-0000-0000-00000000a001"
 CUST_ID = "00000000-0000-0000-0000-00000000c001"
 API_KEY = "acg_live_TESTKEY"
 API_KEY_HASH = hash_api_key(API_KEY)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _ensure_schema():
+    """Live suites need 001–007 before the first INSERT; wipe tests rebuild alone."""
+    url = os.environ.get("DATABASE_URL", "").strip()
+    if not url:
+        yield
+        return
+
+    async def _run() -> None:
+        import asyncpg
+        from _schema import ensure_migrated
+
+        conn = await asyncpg.connect(url, statement_cache_size=0)
+        try:
+            await ensure_migrated(conn)
+        finally:
+            await conn.close()
+
+    asyncio.run(_run())
+    yield
 
 
 @pytest.fixture
