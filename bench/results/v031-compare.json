@@ -1,0 +1,323 @@
+{
+  "version": "0.3.1",
+  "runs": 300,
+  "concurrency": 10,
+  "cells": [
+    {
+      "name": "after_durable_outbox",
+      "path": "sdk_outbox_emit",
+      "ok": true,
+      "check": {
+        "problems": [],
+        "got": {
+          "tenants": {
+            "tenant_b": {
+              "ledger_micro": 48324,
+              "runs": 149,
+              "redis_micro": 48324,
+              "receipt_micro": 48324,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            },
+            "tenant_a": {
+              "ledger_micro": 48777,
+              "runs": 151,
+              "redis_micro": 48777,
+              "receipt_micro": 48777,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            }
+          },
+          "facts": 300,
+          "events": 300,
+          "receipt_micro": 97101,
+          "workspaces": 1
+        }
+      },
+      "elapsed_s": 2.4137605829164386,
+      "requests": 360,
+      "failures": 0,
+      "retries": 0,
+      "failure_sample": [],
+      "throughput_rps": 149.1448665405863,
+      "latency_ms": {
+        "p50": 17.15106249321252,
+        "p99": 1760.375943344552,
+        "mean": 66.7191590492924
+      }
+    },
+    {
+      "name": "before_durable_outbox",
+      "path": "direct_http_ingest",
+      "ok": true,
+      "check": {
+        "problems": [],
+        "got": {
+          "tenants": {
+            "tenant_b": {
+              "ledger_micro": 48267,
+              "runs": 149,
+              "redis_micro": 48267,
+              "receipt_micro": 48267,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            },
+            "tenant_a": {
+              "ledger_micro": 48834,
+              "runs": 151,
+              "redis_micro": 48834,
+              "receipt_micro": 48834,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            }
+          },
+          "facts": 300,
+          "events": 300,
+          "receipt_micro": 97101,
+          "workspaces": 1
+        }
+      },
+      "elapsed_s": 0.38973841606639326,
+      "requests": 360,
+      "failures": 0,
+      "throughput_rps": 923.6964721965535,
+      "latency_ms": {
+        "p50": 9.328749612905085,
+        "p99": 44.79899532161653,
+        "mean": 10.608814780264058
+      },
+      "admit_latency_ms": {
+        "p50": 0.0,
+        "p99": 0.0,
+        "mean": 0.0
+      },
+      "ingest_latency_ms": {
+        "p50": 0.0,
+        "p99": 0.0,
+        "mean": 0.0
+      }
+    },
+    {
+      "name": "before_admission_reservations",
+      "path": "ingest_only",
+      "ok": true,
+      "check": {
+        "problems": [],
+        "got": {
+          "tenants": {
+            "tenant_b": {
+              "ledger_micro": 50826,
+              "runs": 157,
+              "redis_micro": 50826,
+              "receipt_micro": 50826,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            },
+            "tenant_a": {
+              "ledger_micro": 46275,
+              "runs": 143,
+              "redis_micro": 46275,
+              "receipt_micro": 46275,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            }
+          },
+          "facts": 300,
+          "events": 300,
+          "receipt_micro": 97101,
+          "workspaces": 1
+        }
+      },
+      "elapsed_s": 2.527472916059196,
+      "requests": 360,
+      "failures": 0,
+      "retries": 0,
+      "failure_sample": [],
+      "throughput_rps": 142.43476071004056,
+      "latency_ms": {
+        "p50": 17.441916512325406,
+        "p99": 1824.3587485630997,
+        "mean": 69.85587301314808
+      }
+    },
+    {
+      "name": "after_admission_reservations",
+      "path": "admit_then_ingest",
+      "ok": true,
+      "check": {
+        "problems": [],
+        "got": {
+          "tenants": {
+            "tenant_b": {
+              "ledger_micro": 49755,
+              "runs": 154,
+              "redis_micro": 49755,
+              "receipt_micro": 49755,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            },
+            "tenant_a": {
+              "ledger_micro": 47346,
+              "runs": 146,
+              "redis_micro": 47346,
+              "receipt_micro": 47346,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            }
+          },
+          "facts": 300,
+          "events": 300,
+          "receipt_micro": 97101,
+          "workspaces": 1
+        }
+      },
+      "elapsed_s": 2.3274012501351535,
+      "requests": 360,
+      "failures": 0,
+      "throughput_rps": 154.6789579059883,
+      "latency_ms": {
+        "p50": 17.030603950843215,
+        "p99": 1429.8201916995458,
+        "mean": 64.11224630687178
+      },
+      "admit_latency_ms": {
+        "p50": 5.902353907003999,
+        "p99": 1394.398907481227,
+        "mean": 44.52910402453401
+      },
+      "ingest_latency_ms": {
+        "p50": 11.11568755004555,
+        "p99": 83.34468742832541,
+        "mean": 19.57542825451431
+      }
+    },
+    {
+      "name": "single_tenant",
+      "ok": true,
+      "check": {
+        "problems": [],
+        "got": {
+          "tenants": {
+            "tenant_b": {
+              "ledger_micro": 0,
+              "runs": 0,
+              "redis_micro": 0,
+              "receipt_micro": 0,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            },
+            "tenant_a": {
+              "ledger_micro": 97101,
+              "runs": 300,
+              "redis_micro": 97101,
+              "receipt_micro": 97101,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            }
+          },
+          "facts": 300,
+          "events": 300,
+          "receipt_micro": 97101,
+          "workspaces": 1
+        }
+      },
+      "elapsed_s": 2.4818989168852568,
+      "requests": 360,
+      "failures": 0,
+      "retries": 0,
+      "failure_sample": [],
+      "throughput_rps": 145.05022648214626,
+      "latency_ms": {
+        "p50": 16.99491695035249,
+        "p99": 1840.971089405939,
+        "mean": 68.67897538856293
+      }
+    },
+    {
+      "name": "multi_tenant",
+      "ok": true,
+      "check": {
+        "problems": [],
+        "got": {
+          "tenants": {
+            "tenant_b": {
+              "ledger_micro": 48312,
+              "runs": 149,
+              "redis_micro": 48312,
+              "receipt_micro": 48312,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            },
+            "tenant_a": {
+              "ledger_micro": 48789,
+              "runs": 151,
+              "redis_micro": 48789,
+              "receipt_micro": 48789,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            }
+          },
+          "facts": 300,
+          "events": 300,
+          "receipt_micro": 97101,
+          "workspaces": 1
+        }
+      },
+      "elapsed_s": 2.5544851671438664,
+      "requests": 360,
+      "failures": 0,
+      "retries": 0,
+      "failure_sample": [],
+      "throughput_rps": 140.92859282581423,
+      "latency_ms": {
+        "p50": 17.115854425355792,
+        "p99": 1910.0390276964754,
+        "mean": 70.61487754949161
+      }
+    },
+    {
+      "name": "recovery_admit_and_ingest",
+      "ok": true,
+      "redis_restart_s": 0.06091737491078675,
+      "recovery_s": 2.2165562079753727,
+      "extra_runs": 24,
+      "extra_admits": 24,
+      "check": {
+        "problems": [],
+        "got": {
+          "tenants": {
+            "tenant_b": {
+              "ledger_micro": 34245,
+              "runs": 106,
+              "redis_micro": 34245,
+              "receipt_micro": 34245,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            },
+            "tenant_a": {
+              "ledger_micro": 38148,
+              "runs": 118,
+              "redis_micro": 38148,
+              "receipt_micro": 38148,
+              "workspace_id": "63ea1db4-72a2-4b4b-939d-7d0d1bd239a0"
+            }
+          },
+          "facts": 224,
+          "events": 224,
+          "receipt_micro": 72393,
+          "workspaces": 1
+        }
+      }
+    }
+  ],
+  "environment": {
+    "python": "3.12.1",
+    "platform": "macOS-26.3-arm64-arm-64bit",
+    "postgres": "PostgreSQL 15.15 (Homebrew) on aarch64-apple-darwin24.6.0, compiled by Apple clang version 17.0.0 (clang-1700.6.3.2), 64-bit",
+    "redis": "8.2.3",
+    "runs": 300,
+    "crash_runs": 2000,
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "concurrency": [
+      1,
+      10,
+      50
+    ],
+    "ingest_rate_limit": 10000000,
+    "commit": "db1dc8b"
+  },
+  "ok": true
+}

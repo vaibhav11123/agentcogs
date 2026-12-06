@@ -22,6 +22,58 @@ def test_enqueue_dedup():
     assert failed == 0
 
 
+def test_legacy_run_id_pk_migrates_to_composite():
+    import sqlite3
+
+    db_path = outbox._DB_PATH
+    with outbox._LOCK:
+        if outbox._CONN is not None:
+            outbox._CONN.close()
+            outbox._CONN = None
+            outbox._CONN_PATH = None
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    if db_path.exists():
+        db_path.unlink()
+    raw = sqlite3.connect(str(db_path))
+    raw.execute(
+        """
+        CREATE TABLE outbox (
+            run_id TEXT PRIMARY KEY,
+            payload TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_retry INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            workspace_id TEXT NOT NULL DEFAULT '',
+            destination TEXT NOT NULL DEFAULT '',
+            reason TEXT
+        )
+        """
+    )
+    raw.execute(
+        "INSERT INTO outbox (run_id, payload, created_at, workspace_id) VALUES ('legacy', '{}', 1, 'ws')"
+    )
+    raw.commit()
+    raw.close()
+
+    with outbox._LOCK:
+        conn = outbox._connect()
+        ddl = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='outbox'"
+        ).fetchone()[0]
+        assert "PRIMARYKEY(workspace_id,run_id)" in "".join(ddl.split())
+        row = conn.execute(
+            "SELECT run_id, workspace_id FROM outbox WHERE run_id='legacy'"
+        ).fetchone()
+        assert row == ("legacy", "ws")
+    enqueue({"run_id": "legacy", "workspace_id": "ws", "total_usd": 0.1})
+    enqueue({"run_id": "legacy", "workspace_id": "other", "total_usd": 0.1})
+    with outbox._LOCK:
+        conn = outbox._connect()
+        n = conn.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+        assert n == 2
+
+
 def test_drain_retries_failed():
     enqueue({"run_id": "r2", "total_usd": 0.20})
 
