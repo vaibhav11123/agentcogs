@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- API image runs migrations before serve; `migrate.py` stamps SQL already applied by compose/psql so upgrades to `006`/`007` do not die on DuplicateTable.
+- `/health/ready` reports missing `reservations` (503) until migrate has run.
+- Compose binds to `127.0.0.1` and requires `JWT_SECRET`. Deploy secret sync script refuses a 36-char Railway project UUID mistaken for a token.
+- Full `pytest backend/tests/` works from an empty DB (session migrate + exclusive schema wipe).
+
 ## 0.3.0
 
 - `POST /v1/admissions` reserves under `run_id`. `GET /v1/budget` is a read. With enforcement on, `busy` retries then raises `CustomerBudgetBusyError` and does not call the model.

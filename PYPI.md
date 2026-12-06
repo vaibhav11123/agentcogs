@@ -54,7 +54,9 @@ The SDK does not call a model. Inside the block, an OpenAI or Anthropic call is 
 
 ## What the budget check does
 
-Enforcement stays off until the workspace turns it on. While it is off, an exceeded `monthly_budget_usd` does not stop the next `run()`. When the workspace turns enforcement on, an exceeded budget raises `CustomerBudgetExceededError` and does not enter the block. Two calls already in flight can both pass. It is not an atomic reservation. A LiteLLM callback records cost after the provider has already answered, so it cannot stop that call.
+Enforcement stays off until the workspace turns it on. While it is off, an exceeded `monthly_budget_usd` does not stop the next `run()`. When the workspace turns enforcement on, an exceeded budget raises `CustomerBudgetExceededError` and does not enter the block. A LiteLLM callback records cost after the provider has already answered, so it cannot stop that call.
+
+On the self-hosted API, `POST /v1/admissions` reserves under `run_id` so concurrent estimates past the cap cannot both return `ok`. `GET /v1/budget` only reads. After a Redis restart, enforcing admission waits until holds rebuild from Postgres. `agentcogs compare` checks cost per successful task against a baseline. See [budget-semantics](https://github.com/vaibhav11123/agentcogs/blob/main/docs/budget-semantics.md) and the [walkthrough](https://github.com/vaibhav11123/agentcogs/blob/main/WALKTHROUGH.md).
 
 LiteLLM does not ship the callback. You copy it from the repository. The FastAPI middleware is a separate extra: `pip install "agentcogs[integrations]"`.
 
@@ -77,8 +79,11 @@ LiteLLM does not ship the callback. You copy it from the repository. The FastAPI
 
 ## Documentation
 
+- [Walkthrough](https://github.com/vaibhav11123/agentcogs/blob/main/WALKTHROUGH.md)
+- [Architecture](https://github.com/vaibhav11123/agentcogs/blob/main/ARCHITECTURE.md)
 - [Quickstart](https://github.com/vaibhav11123/agentcogs/blob/main/docs/quickstart.md)
 - [Self-host](https://github.com/vaibhav11123/agentcogs/blob/main/docs/DEPLOY.md)
+- [Budget semantics](https://github.com/vaibhav11123/agentcogs/blob/main/docs/budget-semantics.md)
 - [Customer id](https://github.com/vaibhav11123/agentcogs/blob/main/docs/concepts/customer-id.md)
 - [Docs index](https://github.com/vaibhav11123/agentcogs/blob/main/docs/README.md)
 - [Repository README](https://github.com/vaibhav11123/agentcogs/blob/main/README.md)
@@ -87,5 +92,5 @@ LiteLLM does not ship the callback. You copy it from the repository. The FastAPI
 
 ## What is not guaranteed
 
-A match against the provider invoice, refunds, credits, discounts, currency conversion, and a hard stop when two calls pass the pre-check together. Development status is Beta: the SDK surface is `init`, `set_customer`, `run`, `ping`, and `shutdown`, and a hosted API is not part of this release.
+A match against the provider invoice, refunds, credits, discounts, currency conversion, linearizability, exactly-once delivery, or a hard spend cap unless the estimate is an upper bound and holds survived Redis loss. Two callers that only use the old pre-check can both pass; use admissions for a concurrent reserve. Development status is Beta: the SDK surface is `init`, `set_customer`, `run`, `ping`, `shutdown`, and `compare`, and a hosted API is not part of this release.
 

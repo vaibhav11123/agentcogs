@@ -29,7 +29,7 @@ Open-source Python SDK. Self-hosted dashboard. Customer-level AI margin.
 
 The package is the SDK. The customer list is the dashboard, and you run it yourself. A hosted API is not serving. Demo: [agentcogs.vercel.app](https://agentcogs.vercel.app).
 
-A run can include per-call token lanes and cache-write segments. The server prices those in integer micro-USD and splits a nested cache write across the calls that used it. The same run with a different bill is rejected. Budget enforcement stays off until a workspace turns it on.
+A run can include per-call token lanes and cache-write segments. The server prices those in integer micro-USD and splits a nested cache write across the calls that used it. The same run with a different bill is rejected. Budget enforcement stays off until a workspace turns it on. On the self-hosted API, `POST /v1/admissions` reserves under `run_id` so concurrent estimates past the cap cannot both return `ok`; `GET /v1/budget` only reads. `agentcogs compare` checks cost per successful task against a baseline. Details: [docs/budget-semantics.md](docs/budget-semantics.md) · [WALKTHROUGH.md](WALKTHROUGH.md).
 
 On this computer, with no Docker and no separate database:
 
@@ -118,10 +118,12 @@ From this repo:
 
 ```bash
 cp .env.selfhost.example .env
+secret=$(openssl rand -hex 32)
+sed -i.bak "s/^JWT_SECRET=.*/JWT_SECRET=${secret}/" .env && rm -f .env.bak
 docker compose up -d --build
 ```
 
-Open http://localhost:3000 and choose **Create my workspace**. No email. The next screen has the install command with your key in it.
+Compose binds to `127.0.0.1` and requires `JWT_SECRET`. Open http://localhost:3000 and choose **Create my workspace**. No email. The next screen has the install command with your key in it.
 
 ```bash
 pip install agentcogs
@@ -174,15 +176,17 @@ Terminal proof for the SDK, the outbox, and a live call: [docs/demo-paths.md](ht
 
 ## What does the budget check do?
 
-Before the block, the SDK asks whether this customer is already over `monthly_budget_usd`. Enforcement stays off until the workspace turns it on. While it is off, an exceeded budget does not stop the block. When the workspace turns enforcement on, `run()` raises `CustomerBudgetExceededError` and does not enter the block. Two calls already in flight can both pass that check. It is not an atomic reservation. A proxy callback records cost after the provider has already answered.
+Before the block, the SDK asks whether this customer is already over `monthly_budget_usd`. Enforcement stays off until the workspace turns it on. While it is off, an exceeded budget does not stop the block. When the workspace turns enforcement on, `run()` raises `CustomerBudgetExceededError` and does not enter the block. A proxy callback records cost after the provider has already answered.
+
+For a hard concurrent bound, use `POST /v1/admissions` (run-scoped reserve). Two callers that only hit the old pre-check can both pass; the admissions route will not give both `ok` past the cap. After a Redis restart, enforcing admission waits until holds are rebuilt from Postgres (`admissions:ready`). Full rules: [docs/budget-semantics.md](docs/budget-semantics.md).
 
 ---
 
 ## What is tested, and what is not?
 
-Tested in this repo: a duplicate `run_id` is accepted as a duplicate and is not stored twice, and a retry that names another tenant keeps the customer stored on the first commit. [`./scripts/accounting_bench.sh`](scripts/accounting_bench.sh) posted 10,000 unique runs, two tenants, and a 20% replay, at concurrency 1, 10, and 50, across five seeds. The ledger total was $3.239922 and the overshoot was 0. A naive spent-so-far add charged $0.648 extra. After a kill between the database commit and Redis settlement, recovery took 14.92 s with writers paused and 15.50 s with writers continuing. The chart is in [docs/accounting-bench.md](docs/accounting-bench.md). A failed ingest sits in a local outbox and is retried, including across a process restart of that queue. While enforcement is off, an exceeded budget does not stop the block, and when enforcement is on the check raises before the block.
+Tested in this repo: a duplicate `run_id` is accepted as a duplicate and is not stored twice, and a retry that names another tenant keeps the customer stored on the first commit. Replay settles the stored event month. The outbox is written before the ingest POST. [`./scripts/accounting_bench.sh`](scripts/accounting_bench.sh) posted 10,000 unique runs, two tenants, and a 20% replay, at concurrency 1, 10, and 50, across five seeds. The ledger total was $3.239922 and the overshoot was 0. A naive spent-so-far add charged $0.648 extra. After a kill between the database commit and Redis settlement, recovery took 14.92 s with writers paused and 15.50 s with writers continuing. The chart is in [docs/accounting-bench.md](docs/accounting-bench.md). While enforcement is off, an exceeded budget does not stop the block, and when enforcement is on the check raises before the block. `agentcogs compare` checks cost per successful task against a baseline fixture.
 
-Not a guarantee: two concurrent calls that both pass the pre-check, a match against the provider invoice, refunds, credits, discounts, or currency conversion. `ping()` checks that your key and endpoint answer. `python -m agentcogs outbox status` shows what has not been delivered yet.
+Not a guarantee: linearizability, exactly-once delivery, a match against the provider invoice, refunds, credits, discounts, currency conversion, or a hard spend cap unless the estimate is an upper bound and holds survived Redis loss. `ping()` checks that your key and endpoint answer. `python -m agentcogs outbox status` shows what has not been delivered yet. Hostile Q&A: [WALKTHROUGH.md](WALKTHROUGH.md).
 
 ---
 
@@ -191,10 +195,12 @@ Not a guarantee: two concurrent calls that both pass the pre-check, a match agai
 | Path | |
 | --- | --- |
 | `src/agentcogs/` | The SDK. Required dependencies are shekel (OpenAI and Anthropic extras) and httpx |
-| `backend/` | Ingest, margin, pace, budgets |
+| `backend/` | Ingest, admissions, margin, pace, budgets |
 | `dashboard/` | The customer list |
 | `examples/hello_agentcogs.py` | Ping, one run, and `wait_for_ingest()` |
 | `examples/one_run.py` | One recorded cost of USD 0.84, no model call |
+| `WALKTHROUGH.md` | Claims, counterexamples, hostile questions |
+| `ARCHITECTURE.md` | Components and data plane |
 | `docs/cost-methodology.md` | What the fee and the cost include |
 | `docs/` | [Index](https://github.com/vaibhav11123/agentcogs/blob/main/docs/README.md) |
 
