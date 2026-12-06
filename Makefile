@@ -7,16 +7,11 @@ walkthrough:
 test-sdk:
 	pytest -q tests/
 
-# Mocked + self-contained DROP SCHEMA tests. Live admission suites run separately.
+# Full backend suite. Needs DATABASE_URL + REDIS_URL (session migrate + wipe helper).
 test-backend:
-	cd backend && PYTHONPATH=. pytest -q tests/ \
-		--ignore=tests/history \
-		--ignore=tests/test_admission_lifecycle.py \
-		--ignore=tests/test_upgrade_023_to_030.py \
-		--ignore=tests/test_workspace_run_id.py \
-		--ignore=tests/test_month_replay.py
+	cd backend && PYTHONPATH=. pytest -q tests/
 
-# Needs migrated Postgres + Redis (same set as CI admission-live).
+# Focused live admission job (same coverage as CI admission-live).
 test-admission-live:
 	cd backend && PYTHONPATH=. pytest -q \
 		tests/test_admission.py \
