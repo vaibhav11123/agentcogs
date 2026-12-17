@@ -28,7 +28,7 @@ pip install agentcogs
 **The ledger survives a crash.** Kill Redis in the middle of an ingest and crash a budget hold mid-flight; the ledger still matches what the client sent, to the micro-USD.
 
 ```bash
-./scripts/fault_injection.sh   # Postgres and redis-server, no Docker, about five seconds
+bash scripts/fault_injection.sh   # Postgres and redis-server, no Docker, about five seconds
 ```
 
 ```text
@@ -206,7 +206,7 @@ For a hard concurrent bound, use `POST /v1/admissions` (run-scoped reserve). Two
 
 ## What is tested, and what is not?
 
-Tested in this repo: a duplicate `run_id` is accepted as a duplicate and is not stored twice, and a retry that names another tenant keeps the customer stored on the first commit. Replay settles the stored event month. The outbox is written before the ingest POST. [`./scripts/accounting_bench.sh`](scripts/accounting_bench.sh) posted 10,000 unique runs, two tenants, and a 20% replay, at concurrency 1, 10, and 50, across five seeds. The ledger total was $3.239922 and the overshoot was 0. A naive spent-so-far add charged $0.648 extra. After a kill between the database commit and Redis settlement, recovery took 14.92 s with writers paused and 15.50 s with writers continuing. The chart is in [docs/accounting-bench.md](docs/accounting-bench.md). [`./scripts/fault_injection.sh`](scripts/fault_injection.sh) kills Redis mid-ingest and crashes a hold mid-flight, then checks the ledger, the receipts, and the rebuilt Redis counter against the client's total: 1,001 runs, 0 micro-USD of drift, 0 holds left open ([docs/fault-injection.md](docs/fault-injection.md)). While enforcement is off, an exceeded budget does not stop the block, and when enforcement is on the check raises before the block. `agentcogs compare` checks cost per successful task against a baseline fixture.
+Tested in this repo: a duplicate `run_id` is accepted as a duplicate and is not stored twice, and a retry that names another tenant keeps the customer stored on the first commit. Replay settles the stored event month. The outbox is written before the ingest POST. [`./scripts/accounting_bench.sh`](scripts/accounting_bench.sh) posted 10,000 unique runs, two tenants, and a 20% replay, at concurrency 1, 10, and 50, across five seeds. The ledger total was $3.239922 and the overshoot was 0. A naive spent-so-far add charged $0.648 extra. After a kill between the database commit and Redis settlement, recovery took 14.92 s with writers paused and 15.50 s with writers continuing. The chart is in [docs/accounting-bench.md](docs/accounting-bench.md). [`bash scripts/fault_injection.sh`](scripts/fault_injection.sh) kills Redis mid-ingest and crashes a hold mid-flight, then checks the ledger, the receipts, and the rebuilt Redis counter against the client's total: 1,001 runs, 0 micro-USD of drift, 0 holds left open ([docs/fault-injection.md](docs/fault-injection.md)). While enforcement is off, an exceeded budget does not stop the block, and when enforcement is on the check raises before the block. `agentcogs compare` checks cost per successful task against a baseline fixture.
 
 Not a guarantee: linearizability, exactly-once delivery, a match against the provider invoice, refunds, credits, discounts, currency conversion, or a hard spend cap unless the estimate is an upper bound and holds survived Redis loss. `ping()` checks that your key and endpoint answer. `python -m agentcogs outbox status` shows what has not been delivered yet. Hostile Q&A: [WALKTHROUGH.md](WALKTHROUGH.md).
 
