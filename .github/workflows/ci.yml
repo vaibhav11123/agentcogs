@@ -139,6 +139,34 @@ jobs:
           DATABASE_URL: postgresql://postgres:dev@localhost:5432/agentcogs
           REDIS_URL: redis://localhost:6379
 
+  fault-injection:
+    name: Fault injection
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: redis-server and psql
+        run: sudo apt-get update && sudo apt-get install -y redis-server postgresql-client
+      - run: pip install -e ".[dev]"
+      - run: pip install -e ./backend
+      - name: Drift checker tests
+        run: pytest tests/test_fault_injection_check.py -q
+      - name: Kill Redis mid-ingest, crash a hold mid-flight
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: bash scripts/fault_injection.sh
+
   walkthrough:
     name: Walkthrough verify
     runs-on: ubuntu-latest

@@ -375,3 +375,149 @@ def test_release_and_uncertain():
             await _close(db, redis)
 
     asyncio.run(body())
+
+
+
+def test_crashed_hold_survives_redis_loss_and_settles_without_drift():
+    """A hold is open when Redis disappears. Postgres rebuilds it, the run settles,
+    and the ledger, the receipt, and the spent counter all agree afterwards."""
+
+    async def body():
+        import time
+
+        from app.services.admission import (
+            keys_for,
+            month_key,
+            parse_hold,
+            rebuild_holds,
+            set_admissions_ready,
+            spent_micro,
+        )
+
+        app, db, redis, ws_id, _cust_id = await _open()
+        try:
+            # A customer of this test's own, so holds from other tests do not move it.
+            crash_customer = "cust_crash"
+            cust_id = await db.fetchval(
+                """
+                INSERT INTO customers (workspace_id, external_id, display_name, monthly_budget_usd)
+                VALUES ($1, $2, $2, 1.0)
+                ON CONFLICT (workspace_id, external_id) DO UPDATE
+                  SET monthly_budget_usd = EXCLUDED.monthly_budget_usd
+                RETURNING id
+                """,
+                ws_id,
+                crash_customer,
+            )
+            found = keys_for(str(ws_id), str(cust_id), month_key())
+            await redis.delete(
+                found["spent"], found["holds"], found["exp"], found["held"], "admissions:ready"
+            )
+            await set_admissions_ready(redis, True)
+
+            run_id = str(uuid.uuid4())
+            tokens = 2_000
+            actual_micro = tokens * 3  # fixture-v1 uncached input: 3 micro per token
+            estimate_micro = 10_000
+            headers = {"Authorization": f"Bearer {API_KEY}"}
+            async with AsyncClient(transport=_transport(app), base_url="http://test") as client:
+                admitted = await client.post(
+                    "/v1/admissions",
+                    headers=headers,
+                    json={
+                        "customer": crash_customer,
+                        "run_id": run_id,
+                        "estimate_micro": estimate_micro,
+                    },
+                )
+                assert admitted.status_code == 201, admitted.text
+                assert admitted.json()["decision"] == "ok"
+                fence = admitted.json()["fence"]
+                held = parse_hold(await redis.hget(found["holds"], run_id))
+                assert held is not None and held[0] == estimate_micro
+
+                # Redis comes back empty: the hold and the ready flag are gone.
+                await redis.delete(
+                    found["spent"], found["holds"], found["exp"], found["held"], "admissions:ready"
+                )
+                blocked = await client.post(
+                    "/v1/admissions",
+                    headers=headers,
+                    json={
+                        "customer": crash_customer,
+                        "run_id": str(uuid.uuid4()),
+                        "estimate_micro": estimate_micro,
+                    },
+                )
+                assert blocked.status_code == 503
+                assert blocked.json()["detail"] == "ADMISSION_REBUILDING"
+
+                assert await rebuild_holds(db, redis) >= 1
+                restored = parse_hold(await redis.hget(found["holds"], run_id))
+                assert restored is not None and restored[0] == estimate_micro
+
+                posted = await client.post(
+                    "/v1/ingest",
+                    headers=headers,
+                    json={
+                        "run_id": run_id,
+                        "customer_id": crash_customer,
+                        "workflow_id": "crash",
+                        "ts": int(time.time()),
+                        "status": "completed",
+                        "total_usd": actual_micro / 1_000_000,
+                        "book_id": "fixture-v1",
+                        "fence": fence,
+                        "calls": [
+                            {
+                                "call_id": "c0",
+                                "model": "gpt-4o-mini",
+                                "lanes": {
+                                    "uncached_input": tokens,
+                                    "cache_read": 0,
+                                    "cache_write_5m": 0,
+                                    "cache_write_1h": 0,
+                                    "cache_write_30m": 0,
+                                    "cache_write_12h": 0,
+                                    "output": 0,
+                                    "reasoning": 0,
+                                },
+                                "provider_input_tokens": tokens,
+                            }
+                        ],
+                    },
+                )
+                assert posted.status_code == 202, posted.text
+
+            state = await db.fetchval(
+                "SELECT state FROM reservations WHERE workspace_id = $1 AND run_id = $2",
+                ws_id,
+                uuid.UUID(run_id),
+            )
+            assert state == "settled"
+            assert await redis.hget(found["holds"], run_id) is None
+            assert int(await redis.get(found["held"]) or 0) == 0
+            assert await spent_micro(redis, str(ws_id), str(cust_id)) == actual_micro
+
+            ledger_micro = await db.fetchval(
+                """
+                SELECT COALESCE(SUM(incurred_micro), 0) FROM ledger_facts
+                WHERE workspace_id = $1 AND customer_id = $2
+                """,
+                ws_id,
+                cust_id,
+            )
+            receipts_micro = await db.fetchval(
+                """
+                SELECT COALESCE(SUM(actual_micro), 0) FROM settlement_receipts
+                WHERE workspace_id = $1 AND customer_id = $2
+                """,
+                ws_id,
+                cust_id,
+            )
+            assert ledger_micro == actual_micro
+            assert receipts_micro == actual_micro
+        finally:
+            await _close(db, redis)
+
+    asyncio.run(body())
