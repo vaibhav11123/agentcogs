@@ -25,6 +25,28 @@ AgentCOGS connects each customer's AI usage cost to the monthly fee, so a B2B co
 pip install agentcogs
 ```
 
+**The ledger survives a crash.** Kill Redis in the middle of an ingest and crash a budget hold mid-flight; the ledger still matches what the client sent, to the micro-USD.
+
+```bash
+./scripts/fault_injection.sh   # Postgres and redis-server, no Docker, about five seconds
+```
+
+```text
+checkpoint                    runs  ledger  receipts  redis   held   holds  reserved  ready
+----------------------------  ----  ------  --------  ------  -----  -----  --------  -----
+start                         0     0       0         0       0      0      0         yes
+api killed with hold open     0     0       0         0       60000  1      1         yes
+api restarted, hold rebuilt   0     0       0         0       60000  1      1         yes
+before redis kill             313   101307  101307    101307  60000  1      1         yes
+load finished, redis dead     1000  323937  101970    down    down   down   1         no
+redis restarted empty         1000  323937  101970    0       0      0      1         no
+api restarted, holds rebuilt  1000  323937  323937    323937  60000  1      1         yes
+converged                     1001  365937  365937    365937  0      0      0         yes
+ZERO DRIFT: ledger = receipts = redis spent = 365937 micro-USD, 1001 runs, 0 holds open
+```
+
+Money columns are micro-USD, and `down` means Redis was not reachable. The harness kills the API with SIGKILL while a hold is open, kills Redis with SIGKILL while ingest is in flight, and fails if either kill did not land. Every number in the table is checked against the client's own total: [docs/fault-injection.md](docs/fault-injection.md) has the sequence, the drift checks, and what this does not prove.
+
 Open-source Python SDK. Self-hosted dashboard. Customer-level AI margin.
 
 The package is the SDK. The customer list is the dashboard, and you run it yourself. A hosted API is not serving. Demo: [agentcogs.vercel.app](https://agentcogs.vercel.app).
@@ -59,8 +81,6 @@ agentcogs start
 ## What does the number mean?
 
 AI margin is `(monthly fee − attributed AI cost) / monthly fee`. It is the contribution of the fee after attributed AI cost. It is not total customer profitability, and it is not accounting gross margin. The full rules are in [docs/cost-methodology.md](https://github.com/vaibhav11123/agentcogs/blob/main/docs/cost-methodology.md). People, infrastructure, support, payment processing, refunds, discounts, credits, and proration are outside it. Pace is a straight line from the cost so far. It does not forecast a change in behavior. The fee is the monthly amount on the account. You type it, or you pull that customer's Stripe subscription. The SDK does not invent it.
-
-<img src="docs/assets/screenshots/patternstack-customers.png" alt="Patternstack customer list, fictional. AI margin 74.6%. Vellum Research is 29.0% and the month ends near −52.2%." width="880">
 
 ---
 
@@ -109,6 +129,8 @@ Patternstack, as of 14 Nov 2026. Forty customers. The month so far looks healthy
 Vellum Research has spent USD 5,822.84 against a fee of USD 8,200: **29.0%** so far, 2,724 runs, and the largest node is `synthesize`. If that spend continues, the month ends near **−52.2%**. Pinnacle Claims is 35.0% so far and ends near −39.3%. The blended 74.6% does not show either of those.
 
 <img src="docs/assets/screenshots/vellum-research.png" alt="Vellum Research customer detail. AI margin 29.0%, AI cost USD 5,822.84, fee USD 8,200, and the set_customer call that posts each run." width="880">
+
+<img src="docs/assets/screenshots/patternstack-customers.png" alt="Patternstack customer list, fictional. AI margin 74.6%. Vellum Research is 29.0% and the month ends near −52.2%." width="880">
 
 ---
 
@@ -184,7 +206,7 @@ For a hard concurrent bound, use `POST /v1/admissions` (run-scoped reserve). Two
 
 ## What is tested, and what is not?
 
-Tested in this repo: a duplicate `run_id` is accepted as a duplicate and is not stored twice, and a retry that names another tenant keeps the customer stored on the first commit. Replay settles the stored event month. The outbox is written before the ingest POST. [`./scripts/accounting_bench.sh`](scripts/accounting_bench.sh) posted 10,000 unique runs, two tenants, and a 20% replay, at concurrency 1, 10, and 50, across five seeds. The ledger total was $3.239922 and the overshoot was 0. A naive spent-so-far add charged $0.648 extra. After a kill between the database commit and Redis settlement, recovery took 14.92 s with writers paused and 15.50 s with writers continuing. The chart is in [docs/accounting-bench.md](docs/accounting-bench.md). While enforcement is off, an exceeded budget does not stop the block, and when enforcement is on the check raises before the block. `agentcogs compare` checks cost per successful task against a baseline fixture.
+Tested in this repo: a duplicate `run_id` is accepted as a duplicate and is not stored twice, and a retry that names another tenant keeps the customer stored on the first commit. Replay settles the stored event month. The outbox is written before the ingest POST. [`./scripts/accounting_bench.sh`](scripts/accounting_bench.sh) posted 10,000 unique runs, two tenants, and a 20% replay, at concurrency 1, 10, and 50, across five seeds. The ledger total was $3.239922 and the overshoot was 0. A naive spent-so-far add charged $0.648 extra. After a kill between the database commit and Redis settlement, recovery took 14.92 s with writers paused and 15.50 s with writers continuing. The chart is in [docs/accounting-bench.md](docs/accounting-bench.md). [`./scripts/fault_injection.sh`](scripts/fault_injection.sh) kills Redis mid-ingest and crashes a hold mid-flight, then checks the ledger, the receipts, and the rebuilt Redis counter against the client's total: 1,001 runs, 0 micro-USD of drift, 0 holds left open ([docs/fault-injection.md](docs/fault-injection.md)). While enforcement is off, an exceeded budget does not stop the block, and when enforcement is on the check raises before the block. `agentcogs compare` checks cost per successful task against a baseline fixture.
 
 Not a guarantee: linearizability, exactly-once delivery, a match against the provider invoice, refunds, credits, discounts, currency conversion, or a hard spend cap unless the estimate is an upper bound and holds survived Redis loss. `ping()` checks that your key and endpoint answer. `python -m agentcogs outbox status` shows what has not been delivered yet. Hostile Q&A: [WALKTHROUGH.md](WALKTHROUGH.md).
 
