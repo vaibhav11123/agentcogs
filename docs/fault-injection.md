@@ -1,7 +1,7 @@
 # Fault injection: Redis dies mid-ingest, a hold crashes mid-flight
 
 ```bash
-./scripts/fault_injection.sh
+bash scripts/fault_injection.sh
 ```
 
 One command. It creates a disposable database on the local Postgres, applies the
