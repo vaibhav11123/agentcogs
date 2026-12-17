@@ -45,6 +45,11 @@ converged                     1001  365937  365937    365937  0      0      0   
 ZERO DRIFT: ledger = receipts = redis spent = 365937 micro-USD, 1001 runs, 0 holds open
 ```
 
+<a href="docs/media/fault-injection.mp4"><img src="docs/media/fault-injection-poster.png" alt="The harness output: the checkpoint table ends at converged, with ledger = receipts = redis spent = 365937 micro-USD, 1001 runs and 0 holds open." width="880"></a>
+
+*Replays the real stdout of the canonical run above, not a live terminal capture; the command beside it reproduces it. 39 seconds, 218 KB.*
+
+
 Money columns are micro-USD, and `down` means Redis was not reachable. The harness kills the API with SIGKILL while a hold is open, kills Redis with SIGKILL while ingest is in flight, and fails if either kill did not land. Every number in the table is checked against the client's own total: [docs/fault-injection.md](docs/fault-injection.md) has the sequence, the drift checks, and what this does not prove.
 
 Open-source Python SDK. Self-hosted dashboard. Customer-level AI margin.
@@ -231,4 +236,3 @@ Not a guarantee: linearizability, exactly-once delivery, a match against the pro
 - Source: https://github.com/vaibhav11123/agentcogs
 
 Python SDK, FastAPI, Postgres, Redis, React. [MIT](https://github.com/vaibhav11123/agentcogs/blob/main/LICENSE). [Contributing](https://github.com/vaibhav11123/agentcogs/blob/main/CONTRIBUTING.md). [Security](https://github.com/vaibhav11123/agentcogs/blob/main/SECURITY.md).
-
