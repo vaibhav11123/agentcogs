@@ -21,6 +21,7 @@ Production (Railway + Vercel + DNS): **[DEPLOY.md](DEPLOY.md)** — 0.3.x needs 
 | [concepts/customer-id.md](concepts/customer-id.md) | Tenant mapping and rules |
 | [troubleshooting.md](troubleshooting.md) | Empty dashboard, config errors, outbox, JWT/migrate |
 | [accounting-bench.md](accounting-bench.md) | Duplicates, crashes, and concurrency |
+| [fault-injection.md](fault-injection.md) | Redis dies mid-ingest, a hold crashes mid-flight, zero ledger drift |
 | [integrations/fastapi.md](integrations/fastapi.md) | `AgentCOGSMiddleware` |
 | [integrations/langgraph.md](integrations/langgraph.md) | `agentcogs_run()` helper |
 | [integrations/litellm.md](integrations/litellm.md) | Optional LiteLLM proxy callback |
