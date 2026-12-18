@@ -47,7 +47,7 @@ ZERO DRIFT: ledger = receipts = redis spent = 365937 micro-USD, 1001 runs, 0 hol
 
 <a href="docs/media/fault-injection.mp4"><img src="docs/media/fault-injection-poster.png" alt="The harness output: the checkpoint table ends at converged, with ledger = receipts = redis spent = 365937 micro-USD, 1001 runs and 0 holds open." width="880"></a>
 
-*Replays the real stdout of the canonical run above, not a live terminal capture; the command beside it reproduces it. 39 seconds, 218 KB.*
+*The harness run above, replayed at reading speed: 1,001 runs, 0 micro-USD of drift, 0 holds open. `bash scripts/fault_injection.sh` reproduces it in about five seconds.*
 
 
 Money columns are micro-USD, and `down` means Redis was not reachable. The harness kills the API with SIGKILL while a hold is open, kills Redis with SIGKILL while ingest is in flight, and fails if either kill did not land. Every number in the table is checked against the client's own total: [docs/fault-injection.md](docs/fault-injection.md) has the sequence, the drift checks, and what this does not prove.
