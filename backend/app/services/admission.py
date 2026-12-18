@@ -193,6 +193,27 @@ async def set_admissions_ready(redis, ready: bool = True) -> None:
         await redis.delete(READY_KEY)
 
 
+async def ensure_admissions_ready(db, redis) -> bool:
+    """Re-arm admission when the ready flag is missing.
+
+    The rebuild runs once, at startup. If it fails - a Redis read timeout during a
+    network blip is enough - the flag stays cleared and every admission answers 503
+    ADMISSION_REBUILDING until the process restarts, even though Redis never lost
+    its data and Postgres has every reservation. Rebuilding from Postgres is
+    idempotent, so the periodic sweep retries it whenever the flag is absent.
+
+    Returns True when this call re-armed it.
+    """
+    if await admissions_ready(redis):
+        return False
+    try:
+        await rebuild_holds(db, redis)
+    except Exception:
+        log.exception("admission rebuild retry failed")
+        return False
+    return True
+
+
 async def clear_hold(redis, workspace_id: str, customer_id: str, run_id: str) -> None:
     found = keys_for(workspace_id, customer_id, month_key())
     raw = await redis.hget(found["holds"], run_id)
