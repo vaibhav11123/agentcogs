@@ -66,3 +66,38 @@ Environment used: Python 3.10.12, PostgreSQL 16.2, Redis 7.2.5, Linux x86_64 con
 ## Verdict
 
 No drift, in four consecutive runs, under the documented fault schedule. The claim as written holds.
+
+---
+
+# Postgres killed mid-ingest — 18 December 2026
+
+`python3 bench/pg_kill.py`. The script owns the database: `initdb` into a temp
+directory, its own port and socket directory, migrations applied from
+`backend/migrations/versions`, the API started against it, the postmaster
+**SIGKILLed** at ~300 accepted runs with 8 requests in flight, held down for five
+seconds, restarted, and the ledger compared with what the client sent.
+
+Nothing attaches to a server it cannot restart. That was the reason the first
+attempt was unmeasurable: a SIGKILLed postmaster leaves its backends holding the
+socket and `pg_ctl` refuses to start against the pid still named in
+`postmaster.pid`. The script now waits for the pid to leave the process table
+(a zombie still answers `kill -0`), clears the pid and socket files, and starts
+again.
+
+| Client retry budget | Accepted | Lost | Ledger | Client total | Drift | Receipts = ledger |
+| --- | --- | --- | --- | --- | --- | --- |
+| 8 attempts (~1.8 s) | 984 | **16** | 360,771 µUSD | 365,937 µUSD | **−5,166** | yes |
+| 30 attempts (~10 s) | 1,000 | 0 | 365,937 µUSD | 365,937 µUSD | **0** | yes |
+
+Recovery timings, same in both runs: postmaster gone 0.05 s after the kill,
+Postgres answering 5.16 s after the kill (the five-second outage plus crash
+recovery), load finished 11–12 s.
+
+**What this says.** With a five-second Postgres outage, the API keeps what it
+accepted and its books stay internally consistent: receipts equal the ledger in
+both runs, and no hold leaks or settles twice. The 16 missing runs in the first
+row are the *client* giving up after 1.8 seconds, not the server losing anything:
+with a retry budget long enough to outlast the outage, the ledger matches the
+client to the micro-USD. The client-side answer to that window is the SDK's
+on-disk outbox, which writes before delivery; a bare HTTP client with a short
+retry budget will lose what it stops retrying.
