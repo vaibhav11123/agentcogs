@@ -1,0 +1,24 @@
+name: Cost gate
+
+# Fails the build when cost per run regresses past the measured baseline.
+# The workload is the deterministic fault-injection plan priced through the SDK's
+# own price book: no database, no Redis, no model calls, no secrets.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  cost-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the SDK
+        run: pip install -e .
+      - name: Cost per run against the measured baseline
+        run: python scripts/cost_gate.py
