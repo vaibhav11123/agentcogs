@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 
-from ..services.admission import keys_for, sweep_holds
+from ..services.admission import ensure_admissions_ready, keys_for, sweep_holds
 
 log = logging.getLogger("agentcogs.reconcile")
 
@@ -24,6 +24,8 @@ return 1
 
 
 async def reconcile(db, redis, pause_after_sum=None) -> dict:
+    # Admission first: a flag cleared by a transient failure must not outlive it.
+    rearmed = await ensure_admissions_ready(db, redis)
     swept = 0
     pairs = await db.fetch(
         """
@@ -46,7 +48,7 @@ async def reconcile(db, redis, pause_after_sum=None) -> dict:
     )
     await _insert_receipts(db, missing)
     repaired = await _repair_spent(db, redis, pause_after_sum=pause_after_sum)
-    return {"swept": swept, "receipts": len(missing), "repaired": repaired}
+    return {"rearmed": rearmed, "swept": swept, "receipts": len(missing), "repaired": repaired}
 
 
 def _month_date(when: datetime):
