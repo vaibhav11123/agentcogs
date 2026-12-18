@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from .money import lane_micro
+from .money import lane_micro_fraction, rate_fraction
 
 ROLE_TO_LANE = {
     "write_5m": "cache_write_5m",
@@ -23,7 +23,10 @@ def price_call(lanes: dict, book: dict) -> tuple[dict, int]:
             priced[lane] = 0
             continue
         spec = book["lanes"][lane]
-        micro = lane_micro(int(tokens), int(book["usd_per_million"][spec["base"]]), int(spec["num"]), int(spec["den"]))
+        rate_num, rate_den = rate_fraction(book["usd_per_million"][spec["base"]])
+        micro = lane_micro_fraction(
+            int(tokens), rate_num, rate_den, int(spec["num"]), int(spec["den"])
+        )
         priced[lane] = micro
         total += micro
     return priced, total
