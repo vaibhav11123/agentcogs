@@ -101,3 +101,67 @@ with a retry budget long enough to outlast the outage, the ledger matches the
 client to the micro-USD. The client-side answer to that window is the SDK's
 on-disk outbox, which writes before delivery; a bare HTTP client with a short
 retry budget will lose what it stops retrying.
+
+# Client clock an hour ahead — 18 December 2026
+
+**Fault.** `libfaketime` (built from source, `v0.9.8`) moves the client process
+one hour forward. The client keeps working normally; its timestamps do not.
+
+**The mechanism, pinned.** The API rejects any `ts` more than five minutes in
+the future, at the request validator, before the handler runs:
+
+```
+POST /v1/ingest  ts = now + 3600s
+422 {"detail":[{"type":"value_error","loc":["body","ts"],
+     "msg":"Value error, ts is more than 5 minutes in the future"}]}
+```
+
+Probed at four offsets against a fresh database:
+
+| client clock offset | HTTP status | outcome |
+| --- | --- | --- |
+| +3600 s | **422** | every event refused, none stored |
+| +300 s | 202 | accepted |
+| 0 s | 202 | accepted |
+| -3600 s | 202 | accepted |
+
+So the server is not silent and does not lose anything: it refuses with a
+precise, actionable message, and the tolerance in the forward direction is
+bounded at five minutes. An hour ahead, the run stores **0 of 1,001** events
+and the ledger is empty.
+
+**Where the silence was.** In the client, in two places:
+
+1. The SDK's outbox already treated 422 as permanent - it does not retry, which
+   is correct - but it recorded the reason as the bare string `"422"`, dropping
+   the server's sentence. `get_status()` reported a dead-event *count* and
+   nothing about why.
+2. The measurement harness printed the *planned* 1,001 runs, not the accepted
+   ones, so the report read as "sent" when the server had accepted none.
+
+**The fix** (`src/agentcogs/outbox.py`). A permanent failure now stores
+`"<code>: <server message>"` (truncated at 500 characters) and `get_status()`
+exposes `dead_reasons`: the newest dead events with their reason and attempt
+count. A client an hour ahead sees
+`422: ... ts is more than 5 minutes in the future` and can act on it - fix the
+clock, or send server time.
+
+**Test.** `backend/tests/test_outbox_dead_reasons.py`, three cases: the server
+message survives into `dead_reasons`; a 422 is never retried; `dead_reasons` is
+bounded. Before the change, 2 of 3 fail (`dead_reasons` does not exist and the
+stored reason is `"422"`); after, 3 of 3 pass. Full suite: 88 passed, 9 skipped.
+
+**Server bug, client bug, or contract?** None of them alone. The server's
+behaviour is correct and explicit: a bounded future window, a 422, and a
+message that names the field and the limit. The contract is the part that
+needed work - "reject with a clear error" is only half a contract if the
+client's own state reports the rejection as an opaque status code. The defect
+was in what the client kept, not in what the server decided. The SDK now keeps
+the refusal verbatim, so the failure is visible at the point where the caller
+looks.
+
+**What it does not cover.** The client still stamps `ts` from its own clock; a
+skewed client keeps failing until its clock is fixed. Sending server-relative
+time (a `Date` header offset applied per request) would remove the dependency
+entirely, and is a change to the wire contract rather than a bug fix, so it is
+not in this one.
