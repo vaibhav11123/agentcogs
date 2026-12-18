@@ -272,7 +272,9 @@ def drain(post_fn: Callable[[dict], None], max_items: int = 50) -> Tuple[int, in
                 if code in _PERMANENT_HTTP:
                     # Keep what the server said. A bare status code hides the one
                     # thing the caller can act on: a 422 on ts is a clock problem.
-                    detail = f"{code}: {reason}" if reason else str(code)
+                    # A bare-code failure (reason equal to the code, or empty)
+                    # stays bare; only a real server message is appended.
+                    detail = f"{code}: {reason}" if reason and reason != str(code) else str(code)
                     conn.execute(
                         """
                         UPDATE outbox SET attempts=?, status='dead', reason=?
