@@ -270,12 +270,15 @@ def drain(post_fn: Callable[[dict], None], max_items: int = 50) -> Tuple[int, in
                     continue
                 new_attempts = attempts + 1
                 if code in _PERMANENT_HTTP:
+                    # Keep what the server said. A bare status code hides the one
+                    # thing the caller can act on: a 422 on ts is a clock problem.
+                    detail = f"{code}: {reason}" if reason else str(code)
                     conn.execute(
                         """
                         UPDATE outbox SET attempts=?, status='dead', reason=?
                         WHERE workspace_id=? AND run_id=? AND status='inflight'
                         """,
-                        (new_attempts, str(code), workspace_id, run_id),
+                        (new_attempts, detail[:500], workspace_id, run_id),
                     )
                     continue
                 if new_attempts >= _MAX_ATTEMPTS:
@@ -328,7 +331,26 @@ def clear_outbox() -> None:
         conn.execute("DELETE FROM outbox")
 
 
+def dead_reasons(limit: int = 5) -> List[Dict[str, Any]]:
+    """Why events were dropped. A permanent failure is not retried, so this is
+    the only place the caller learns the server refused it and why."""
+    with _LOCK:
+        conn = _connect()
+        rows = conn.execute(
+            """
+            SELECT run_id, reason, attempts, created_at FROM outbox
+            WHERE status='dead' ORDER BY created_at DESC LIMIT ?
+            """,
+            (int(limit),),
+        ).fetchall()
+    return [
+        {"run_id": row[0], "reason": row[1], "attempts": row[2], "created_at": row[3]}
+        for row in rows
+    ]
+
+
 def get_status() -> Dict[str, Any]:
+
     with _LOCK:
         conn = _connect()
         pending = conn.execute(
@@ -351,6 +373,7 @@ def get_status() -> Dict[str, Any]:
     return {
         "pending": pending,
         "dead": dead,
+        "dead_reasons": dead_reasons(),
         "oldest_pending_age_sec": age,
         "lag_sec": age,
         "retry_amplification": int(retry_amp),
