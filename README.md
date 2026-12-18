@@ -49,6 +49,8 @@ ZERO DRIFT: ledger = receipts = redis spent = 365937 micro-USD, 1001 runs, 0 hol
 
 *The harness run above, replayed at reading speed: 1,001 runs, 0 micro-USD of drift, 0 holds open. `bash scripts/fault_injection.sh` reproduces it in about five seconds.*
 
+**Reproduced 18 December 2026, four consecutive runs from a clean clone of `main` at `8ead02b`:** 1,001 runs each, client total 365,937 micro-USD, **0 micro-USD of drift in every run**, ledger = receipts = Redis spent = 365,937, 0 open holds, recovery 0.74–0.80 s from the Redis restart. Environment Python 3.10.12, PostgreSQL 16.2, Redis 7.2.5. What it holds under, what it does not cover, and the three things a clean machine needs before the one command works: [docs/fault-injection-reproduction.md](docs/fault-injection-reproduction.md).
+
 
 Money columns are micro-USD, and `down` means Redis was not reachable. The harness kills the API with SIGKILL while a hold is open, kills Redis with SIGKILL while ingest is in flight, and fails if either kill did not land. Every number in the table is checked against the client's own total: [docs/fault-injection.md](docs/fault-injection.md) has the sequence, the drift checks, and what this does not prove.
 
