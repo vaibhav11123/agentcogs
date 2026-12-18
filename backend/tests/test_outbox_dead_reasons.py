@@ -78,3 +78,21 @@ def test_dead_reasons_is_bounded(store):
 
     outbox.drain(refuse, max_items=50)
     assert len(outbox.dead_reasons(limit=3)) == 3
+
+
+def test_bare_code_message_stays_bare(store):
+    """A failure that carries only its status code must not become "409: 409".
+
+    This is the regression the CI run of 19 Dec caught: the first version of the
+    fix prefixed the code onto a message that was already just the code, and
+    tests/test_outbox_durability.py::test_permanent_4xx_dead went red.
+    """
+    _enqueue("run-bare")
+
+    def refuse(_event):
+        raise outbox.OutboxDeliveryError(409)
+
+    outbox.drain(refuse)
+    reasons = outbox.get_status()["dead_reasons"]
+    assert reasons[0]["reason"] == "409"
+
