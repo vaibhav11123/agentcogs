@@ -1,0 +1,9 @@
+{
+ "runs": 1000,
+ "micro_usd": 323937,
+ "micro_per_run": 323.937,
+ "tolerance_pct": 0.0,
+ "measured": "2026-12-18",
+ "source": "four consecutive scripts/fault_injection.sh runs from a clean clone at 8ead02b",
+ "workload": "agentcogs-fault plan: 1,000 unique runs, 100+(i%17) uncached input tokens each"
+}
