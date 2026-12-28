@@ -6,6 +6,7 @@ import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 _LUA = Path(__file__).resolve().parents[1] / "kernel" / "admit.lua"
 _TEXT = _LUA.read_text()
@@ -42,6 +43,8 @@ def keys_for(
         "holds": f"{tag}:holds",
         "exp": f"{tag}:exp",
         "held": f"{tag}:held",
+        # Holds span months, unlike spent. Every mutator shares this fence.
+        "hold_generation": f"{tag}:hold_generation",
         "tag": tag,
     }
     if run_id is not None:
@@ -83,15 +86,17 @@ async def reserve(
     budget = -1 if budget_micro is None else int(budget_micro)
     raw = await redis.eval(
         RESERVE_LUA,
-        4,
+        5,
         found["spent"],
         found["holds"],
         found["exp"],
         found["held"],
+        found["hold_generation"],
         run_id,
         int(estimate_micro),
         int(ttl_seconds),
         budget,
+        uuid4().hex,
     )
     return str(raw[0])
 
@@ -110,15 +115,17 @@ async def reserve_full(
     budget = -1 if budget_micro is None else int(budget_micro)
     raw = await redis.eval(
         RESERVE_LUA,
-        4,
+        5,
         found["spent"],
         found["holds"],
         found["exp"],
         found["held"],
+        found["hold_generation"],
         run_id,
         int(estimate_micro),
         int(ttl_seconds),
         budget,
+        uuid4().hex,
     )
     return str(raw[0]), int(raw[1]), int(raw[2])
 
@@ -134,21 +141,26 @@ async def settle(
     found = keys_for(workspace_id, customer_id, month or month_key(), run_id)
     raw = await redis.eval(
         SETTLE_LUA,
-        5,
+        6,
         found["spent"],
         found["holds"],
         found["exp"],
         found["settled"],
         found["held"],
+        found["hold_generation"],
         int(actual_micro),
         run_id,
+        uuid4().hex,
     )
     return int(raw)
 
 
 async def sweep_holds(redis, workspace_id: str, customer_id: str) -> int:
     found = keys_for(workspace_id, customer_id, month_key())
-    raw = await redis.eval(SWEEP_LUA, 3, found["holds"], found["exp"], found["held"])
+    raw = await redis.eval(
+        SWEEP_LUA, 4, found["holds"], found["exp"], found["held"],
+        found["hold_generation"], uuid4().hex,
+    )
     return int(raw)
 
 
@@ -214,14 +226,42 @@ async def ensure_admissions_ready(db, redis) -> bool:
     return True
 
 
+# All hold mutations and generation changes happen within the same Redis operation.
+# The opaque token is replaced, rather than incremented from zero, so a reset
+# cannot recreate an earlier witness (ABA). It is a cache fence, not a durable
+# database claim or a transaction spanning both stores.
+_CLEAR_HOLD = """
+redis.call('SET', KEYS[4], ARGV[2])
+local raw = redis.call('HGET', KEYS[1], ARGV[1])
+if raw then
+  local amount = tonumber(string.match(raw, '^(%-?%d+)'))
+  if amount then redis.call('DECRBY', KEYS[3], amount) end
+end
+redis.call('HDEL', KEYS[1], ARGV[1])
+redis.call('ZREM', KEYS[2], ARGV[1])
+return 1
+"""
+
+_WRITE_HOLD = """
+redis.call('SET', KEYS[4], ARGV[5])
+local raw = redis.call('HGET', KEYS[1], ARGV[1])
+if raw then
+  local amount = tonumber(string.match(raw, '^(%-?%d+)'))
+  if amount then redis.call('DECRBY', KEYS[3], amount) end
+end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+redis.call('ZADD', KEYS[2], tonumber(redis.call('TIME')[1]) + tonumber(ARGV[4]), ARGV[1])
+redis.call('INCRBY', KEYS[3], tonumber(ARGV[3]))
+return 1
+"""
+
+
 async def clear_hold(redis, workspace_id: str, customer_id: str, run_id: str) -> None:
     found = keys_for(workspace_id, customer_id, month_key())
-    raw = await redis.hget(found["holds"], run_id)
-    parsed = parse_hold(raw)
-    await redis.hdel(found["holds"], run_id)
-    await redis.zrem(found["exp"], run_id)
-    if parsed is not None:
-        await redis.decrby(found["held"], parsed[0])
+    await redis.eval(
+        _CLEAR_HOLD, 4, found["holds"], found["exp"], found["held"],
+        found["hold_generation"], run_id, uuid4().hex,
+    )
 
 
 async def write_hold(
@@ -235,15 +275,11 @@ async def write_hold(
     lease_seconds: int = LEASE_SECONDS,
 ) -> None:
     found = keys_for(workspace_id, customer_id, month_key())
-    prior = parse_hold(await redis.hget(found["holds"], run_id))
-    if prior is not None:
-        await redis.decrby(found["held"], prior[0])
-    await redis.hset(
-        found["holds"], run_id, encode_hold(estimate_micro, state, fence)
+    await redis.eval(
+        _WRITE_HOLD, 4, found["holds"], found["exp"], found["held"],
+        found["hold_generation"], run_id, encode_hold(estimate_micro, state, fence),
+        int(estimate_micro), int(lease_seconds), uuid4().hex,
     )
-    await redis.incrby(found["held"], int(estimate_micro))
-    now = int(datetime.now(timezone.utc).timestamp())
-    await redis.zadd(found["exp"], {run_id: now + int(lease_seconds)})
 
 
 async def expire_reservations(db) -> int:
@@ -271,17 +307,103 @@ async def expire_reservations(db) -> int:
         return 0
 
 
+# One atomic compare-and-publish for the whole customer hold aggregate. Existing
+# live-cache holds are preserved: a reserve may have just written Redis but not
+# yet committed its Postgres row. A settled marker also vetoes restoration
+# (the DB row can lag a Redis settle). Redis TIME supplies a consistent expiry.
+_PUBLISH_HOLDS = """
+if redis.call('GET', KEYS[4]) ~= ARGV[1] then return 0 end
+local expiry = tonumber(redis.call('TIME')[1]) + tonumber(ARGV[3])
+for i = 5, #KEYS do
+  local offset = 4 + (i - 5) * 2
+  local run_id, value = ARGV[offset], ARGV[offset + 1]
+  if redis.call('EXISTS', KEYS[i]) == 0 then
+    local cached = redis.call('HGET', KEYS[1], run_id)
+    -- Do not revert a newer cache-side mutation waiting on its SQL write.
+    local old_fence = cached and tonumber(string.match(cached, ':(%-?%d+)$'))
+    local new_fence = tonumber(string.match(value, ':(%-?%d+)$'))
+    if not cached or (old_fence and new_fence and new_fence > old_fence) then
+      redis.call('HSET', KEYS[1], run_id, value)
+      redis.call('ZADD', KEYS[2], expiry, run_id)
+    end
+  else
+    redis.call('HDEL', KEYS[1], run_id)
+    redis.call('ZREM', KEYS[2], run_id)
+  end
+end
+-- Keep the integer aggregate exact: Redis INCRBY uses signed 64-bit integers,
+-- unlike arithmetic in Lua numbers.
+redis.call('SET', KEYS[3], '0')
+for _, raw in ipairs(redis.call('HVALS', KEYS[1])) do
+  local amount = string.match(raw, '^(%-?%d+)')
+  if amount then redis.call('INCRBY', KEYS[3], amount) end
+end
+redis.call('SET', KEYS[4], ARGV[2])
+return 1
+"""
+MAX_REBUILD_ATTEMPTS = 4
+
+
 async def rebuild_holds(db, redis) -> int:
-    """Restore Redis holds from Postgres, then mark admissions ready."""
+    """Restore holds without publishing a snapshot invalidated by a live worker.
+
+    The hold namespace is workspace/customer (not month), and every Redis
+    hold mutator replaces its generation atomically with the mutation.
+    Snapshot the generation BEFORE reading SQL; retry from SQL upon a failed
+    publish. This protects the rebuild path, not all cross-store crash windows.
+    """
     try:
-        rows = await db.fetch(
+        pairs = await db.fetch(
             """
-            SELECT workspace_id, customer_id, run_id, estimate_micro, state, fence
-            FROM reservations
+            SELECT DISTINCT workspace_id, customer_id FROM reservations
             WHERE state IN ('reserved', 'executing', 'uncertain')
             """
         )
+        count = 0
+        for pair in pairs:
+            ws_id, cust_id = pair["workspace_id"], pair["customer_id"]
+            ws, cust = str(ws_id), str(cust_id)
+            found = keys_for(ws, cust, month_key())
+            generation = found["hold_generation"]
+            for attempt in range(MAX_REBUILD_ATTEMPTS):
+                await redis.set(generation, uuid4().hex, nx=True)
+                observed = await redis.get(generation)
+                if observed is None:
+                    continue
+                rows = await db.fetch(
+                    """
+                    SELECT run_id, estimate_micro, state, fence FROM reservations
+                    WHERE workspace_id = $1 AND customer_id = $2
+                      AND state IN ('reserved', 'executing', 'uncertain')
+                    """,
+                    ws_id, cust_id,
+                )
+                marker_keys = [
+                    keys_for(ws, cust, month_key(), str(row["run_id"]))["settled"]
+                    for row in rows
+                ]
+                arguments = [
+                    item for row in rows for item in (
+                        str(row["run_id"]),
+                        encode_hold(row["estimate_micro"], row["state"], row["fence"]),
+                    )
+                ]
+                published = await redis.eval(
+                    _PUBLISH_HOLDS,
+                    4 + len(marker_keys),
+                    found["holds"], found["exp"], found["held"], generation,
+                    *marker_keys, observed, uuid4().hex, LEASE_SECONDS, *arguments,
+                )
+                if int(published) == 1:
+                    count += len(rows)
+                    break
+                log.warning("stale hold snapshot rejected (attempt %s)", attempt + 1)
+            else:
+                raise RuntimeError("hold rebuild exhausted generation retries")
+        await set_admissions_ready(redis, True)
+        return count
     except Exception as exc:
+        log.exception("rebuild_holds failed")
         await set_admissions_ready(redis, False)
         if "reservations" in str(exc) and "does not exist" in str(exc):
             log.error(
@@ -289,37 +411,6 @@ async def rebuild_holds(db, redis) -> int:
                 "(backend/scripts/migrate.py) then restart"
             )
         raise
-    count = 0
-    totals: dict[tuple[str, str], int] = {}
-    try:
-        for row in rows:
-            ws = str(row["workspace_id"])
-            cust = str(row["customer_id"])
-            found = keys_for(ws, cust, month_key())
-            await redis.hset(
-                found["holds"],
-                str(row["run_id"]),
-                encode_hold(
-                    int(row["estimate_micro"]),
-                    str(row["state"]),
-                    int(row["fence"]),
-                ),
-            )
-            now = int(datetime.now(timezone.utc).timestamp())
-            await redis.zadd(
-                found["exp"], {str(row["run_id"]): now + LEASE_SECONDS}
-            )
-            totals[(ws, cust)] = totals.get((ws, cust), 0) + int(row["estimate_micro"])
-            count += 1
-        for (ws, cust), total in totals.items():
-            found = keys_for(ws, cust, month_key())
-            await redis.set(found["held"], int(total))
-        await set_admissions_ready(redis, True)
-    except Exception:
-        log.exception("rebuild_holds failed")
-        await set_admissions_ready(redis, False)
-        raise
-    return count
 
 
 async def upsert_reservation(
