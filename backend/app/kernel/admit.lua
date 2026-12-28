@@ -3,6 +3,8 @@ local run_id = ARGV[1]
 local estimate = tonumber(ARGV[2])
 local ttl = tonumber(ARGV[3])
 local budget = tonumber(ARGV[4])
+-- A rebuild witnesses this customer-scoped token before its SQL snapshot.
+redis.call('SET', KEYS[5], ARGV[5])
 local now = tonumber(redis.call('TIME')[1])
 
 local function parse_hold(raw)
@@ -93,6 +95,8 @@ return {decision, spent, new_held}
 local spent_key, holds_key, exp_key, settled_key, held_key = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5]
 local actual = tonumber(ARGV[1])
 local run_id = ARGV[2]
+-- Even a settle without an existing hold invalidates an earlier rebuild.
+redis.call('SET', KEYS[6], ARGV[3])
 if redis.call('SET', settled_key, '1', 'NX') == false then
   return 0
 end
@@ -124,6 +128,7 @@ local function parse_hold(raw)
   return tonumber(s), 'reserved', 1
 end
 local dead = redis.call('ZRANGEBYSCORE', exp_key, '-inf', now)
+if #dead > 0 then redis.call('SET', KEYS[4], ARGV[1]) end
 local n = 0
 for _, id in ipairs(dead) do
   local raw = redis.call('HGET', holds_key, id)
